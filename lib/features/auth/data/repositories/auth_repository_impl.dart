@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 import 'package:rivalfit/features/auth/domain/entities/user.dart' as domain;
 import 'package:rivalfit/features/auth/domain/repositories/auth_repository.dart';
@@ -25,9 +26,15 @@ class AuthRepositoryImpl implements AuthRepository {
       final user = _mapUser(response.user);
       return (user: user, error: null);
     } on supabase.AuthException catch (e) {
-      return (user: null, error: AuthFailure(message: _friendlySignUpMessage(e)));
+      return (
+        user: null,
+        error: AuthFailure(message: _friendlySignUpMessage(e)),
+      );
     } catch (e) {
-      return (user: null, error: ServerFailure(message: _friendlyServerMessage(e.toString())));
+      return (
+        user: null,
+        error: ServerFailure(message: _friendlyServerMessage(e.toString())),
+      );
     }
   }
 
@@ -44,9 +51,15 @@ class AuthRepositoryImpl implements AuthRepository {
       final user = _mapUser(response.user);
       return (user: user, error: null);
     } on supabase.AuthException catch (e) {
-      return (user: null, error: AuthFailure(message: _friendlyLoginMessage(e)));
+      return (
+        user: null,
+        error: AuthFailure(message: _friendlyLoginMessage(e)),
+      );
     } catch (e) {
-      return (user: null, error: ServerFailure(message: _friendlyServerMessage(e.toString())));
+      return (
+        user: null,
+        error: ServerFailure(message: _friendlyServerMessage(e.toString())),
+      );
     }
   }
 
@@ -167,17 +180,19 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<({domain.User? user, Failure? error})> completeProfile({
     required String displayName,
-    required domain.FitnessLevel fitnessLevel,
-    required double weightKg,
-    required int heightCm,
+    String? alias,
+    domain.FitnessLevel? fitnessLevel,
+    double? weightKg,
+    int? heightCm,
     String? avatarUrl,
   }) async {
     try {
       await dataSource.updateUserMetadata({
         'display_name': displayName,
-        'fitness_level': fitnessLevel.storageValue,
-        'weight_kg': weightKg,
-        'height_cm': heightCm,
+        'alias': ?alias,
+        'fitness_level': ?fitnessLevel?.storageValue,
+        'weight_kg': ?weightKg,
+        'height_cm': ?heightCm,
         'is_profile_complete': true,
         'avatar_url': ?avatarUrl,
       });
@@ -188,6 +203,26 @@ class AuthRepositoryImpl implements AuthRepository {
     } catch (e) {
       return (user: null, error: ServerFailure(message: e.toString()));
     }
+  }
+
+  @override
+  Future<domain.User?> updateProfile({
+    String? displayName,
+    String? alias,
+    domain.FitnessLevel? fitnessLevel,
+    double? weightKg,
+    int? heightCm,
+    String? avatarUrl,
+  }) async {
+    await dataSource.updateUserMetadata({
+      'display_name': ?displayName,
+      'alias': ?alias,
+      'fitness_level': ?fitnessLevel?.storageValue,
+      'weight_kg': ?weightKg,
+      'height_cm': ?heightCm,
+      'avatar_url': ?avatarUrl,
+    });
+    return _mapUser(dataSource.getCurrentSupabaseUser());
   }
 
   @override
@@ -209,7 +244,10 @@ class AuthRepositoryImpl implements AuthRepository {
     required String fileName,
   }) async {
     try {
-      final url = await dataSource.uploadAvatar(bytes: bytes, fileName: fileName);
+      final url = await dataSource.uploadAvatar(
+        bytes: bytes,
+        fileName: fileName,
+      );
       return (url: url, error: null);
     } on supabase.AuthException catch (e) {
       return (url: null, error: AuthFailure(message: e.message));
@@ -223,13 +261,17 @@ class AuthRepositoryImpl implements AuthRepository {
     final metadata = sbUser.userMetadata ?? {};
     return domain.User(
       id: sbUser.id,
-      displayName: metadata['display_name'] ?? sbUser.email?.split('@').first ?? '',
+      displayName:
+          metadata['display_name'] ?? sbUser.email?.split('@').first ?? '',
       email: sbUser.email ?? '',
+      alias: metadata['alias'] as String?,
       photoUrl: metadata['avatar_url'],
       authProvider: _mapProvider(sbUser.appMetadata['provider']),
       createdAt: DateTime.parse(sbUser.createdAt),
       isProfileComplete: metadata['is_profile_complete'] == true,
-      fitnessLevel: domain.FitnessLevel.fromStorage(metadata['fitness_level'] as String?),
+      fitnessLevel: domain.FitnessLevel.fromStorage(
+        metadata['fitness_level'] as String?,
+      ),
       weightKg: (metadata['weight_kg'] as num?)?.toDouble(),
       heightCm: (metadata['height_cm'] as num?)?.toInt(),
     );
@@ -304,7 +346,8 @@ class AuthRepositoryImpl implements AuthRepository {
         msg.contains('invalid login credentials')) {
       return 'Correo o contraseña incorrectos.';
     }
-    if (e.code == 'email_not_confirmed' || msg.contains('email not confirmed')) {
+    if (e.code == 'email_not_confirmed' ||
+        msg.contains('email not confirmed')) {
       return 'Confirma tu correo antes de iniciar sesión.';
     }
     return _friendlyServerMessage(e.message);

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rivalfit/app/route_keeper.dart';
@@ -31,14 +32,14 @@ class AuthState {
 
   AuthState copyWith({
     AuthStatus? status,
-    User? user,
+    Object? user = _unset,
     Object? errorMessage = _unset,
     bool? profileSkippedThisSession,
     bool? isRecovering,
   }) {
     return AuthState(
       status: status ?? this.status,
-      user: user ?? this.user,
+      user: identical(user, _unset) ? this.user : user as User?,
       errorMessage: identical(errorMessage, _unset)
           ? this.errorMessage
           : errorMessage as String?,
@@ -51,7 +52,8 @@ class AuthState {
   static const _unset = Object();
 }
 
-class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserver {
+class AuthController extends StateNotifier<AuthState>
+    with WidgetsBindingObserver {
   /// Si el OAuth se cancela o el navegador nunca redirige por el deep link,
   /// volvemos a unauthenticated para que el boton no quede congelado en loading.
   static const _oauthTimeout = Duration(seconds: 60);
@@ -116,7 +118,8 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
         );
         // ignore: avoid_print
         print(
-            '[auth] ${DateTime.now().millisecondsSinceEpoch} usuario=${user == null ? "null" : user.email}');
+          '[auth] ${DateTime.now().millisecondsSinceEpoch} usuario=${user == null ? "null" : user.email}',
+        );
       },
       onError: (Object error) {
         _oauthInFlight = false;
@@ -200,7 +203,9 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
   /// Nunca dejar el estado colgado en loading ante un error imprevisto.
   String _friendlyUnexpected(Object error) {
     final raw = error.toString().toLowerCase();
-    if (raw.contains('timeout') || raw.contains('socket') || raw.contains('connection')) {
+    if (raw.contains('timeout') ||
+        raw.contains('socket') ||
+        raw.contains('connection')) {
       return 'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.';
     }
     return 'Ocurrió un error inesperado. Inténtalo de nuevo.';
@@ -267,30 +272,64 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
   /// el router redirige a /home automaticamente.
   Future<void> completeProfile({
     required String displayName,
-    required FitnessLevel fitnessLevel,
-    required double weightKg,
-    required int heightCm,
+    String? alias,
+    FitnessLevel? fitnessLevel,
+    double? weightKg,
+    int? heightCm,
     String? avatarUrl,
   }) async {
-    state = state.copyWith(status: AuthStatus.loading);
+    final userId = state.user?.id;
+    if (state.status != AuthStatus.authenticated || userId == null) return;
     final result = await _repo.completeProfile(
       displayName: displayName,
+      alias: alias,
       fitnessLevel: fitnessLevel,
       weightKg: weightKg,
       heightCm: heightCm,
       avatarUrl: avatarUrl,
     );
-    if (result.user != null) {
-      state = AuthState(
-        status: AuthStatus.authenticated,
-        user: result.user,
-      );
+    if (!mounted ||
+        state.user?.id != userId ||
+        state.status != AuthStatus.authenticated) {
+      return;
+    }
+    if (result.user?.id == userId) {
+      state = AuthState(status: AuthStatus.authenticated, user: result.user);
     } else {
       state = state.copyWith(
-        status: AuthStatus.error,
         errorMessage: result.error?.message ?? 'Error al guardar perfil',
       );
     }
+  }
+
+  Future<bool> saveProfileSettings({
+    String? displayName,
+    String? alias,
+    FitnessLevel? fitnessLevel,
+    double? weightKg,
+    int? heightCm,
+    String? avatarUrl,
+  }) async {
+    final userId = state.user?.id;
+    if (state.status != AuthStatus.authenticated || userId == null) {
+      return false;
+    }
+    final user = await _repo.updateProfile(
+      displayName: displayName,
+      alias: alias,
+      fitnessLevel: fitnessLevel,
+      weightKg: weightKg,
+      heightCm: heightCm,
+      avatarUrl: avatarUrl,
+    );
+    if (!mounted ||
+        state.status != AuthStatus.authenticated ||
+        state.user?.id != userId ||
+        user?.id != userId) {
+      return false;
+    }
+    state = state.copyWith(user: user);
+    return true;
   }
 
   /// Persiste is_profile_complete = false y permite esta sesion llegar a /home.
@@ -310,7 +349,10 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
     }
     final result = await _repo.uploadAvatar(bytes: bytes, fileName: fileName);
     if (result.url != null) return (url: result.url, error: null);
-    return (url: null, error: result.error?.message ?? 'No se pudo subir la foto');
+    return (
+      url: null,
+      error: result.error?.message ?? 'No se pudo subir la foto',
+    );
   }
 
   void clearError() {
@@ -318,7 +360,8 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
   }
 }
 
-final authControllerProvider =
-    StateNotifierProvider<AuthController, AuthState>((ref) {
-  return AuthController(ref.watch(authRepositoryProvider));
-});
+final authControllerProvider = StateNotifierProvider<AuthController, AuthState>(
+  (ref) {
+    return AuthController(ref.watch(authRepositoryProvider));
+  },
+);

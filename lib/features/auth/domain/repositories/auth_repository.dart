@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:rivalfit/core/error/failures.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
 
@@ -53,9 +54,19 @@ abstract class AuthRepository {
   /// Guarda el perfil completo y marca is_profile_complete = true.
   Future<({User? user, Failure? error})> completeProfile({
     required String displayName,
-    required FitnessLevel fitnessLevel,
-    required double weightKg,
-    required int heightCm,
+    String? alias,
+    FitnessLevel? fitnessLevel,
+    double? weightKg,
+    int? heightCm,
+    String? avatarUrl,
+  });
+
+  Future<User?> updateProfile({
+    String? displayName,
+    String? alias,
+    FitnessLevel? fitnessLevel,
+    double? weightKg,
+    int? heightCm,
     String? avatarUrl,
   });
 
