@@ -11,24 +11,26 @@ import 'package:rivalfit/features/auth/domain/entities/user.dart';
 class RankStep extends StatelessWidget {
   final FitnessLevel? selectedLevel;
   final ValueChanged<FitnessLevel> onLevelSelected;
+  final bool showLeagueHint;
 
   const RankStep({
     super.key,
     required this.selectedLevel,
     required this.onLevelSelected,
+    this.showLeagueHint = true,
   });
 
   Color _accentFor(FitnessLevel level) => switch (level) {
-        FitnessLevel.beginner => AppColors.volt,
-        FitnessLevel.intermediate => AppColors.intermediateOrange,
-        FitnessLevel.advanced => AppColors.advancedCoral,
-      };
+    FitnessLevel.beginner => AppColors.volt,
+    FitnessLevel.intermediate => AppColors.intermediateOrange,
+    FitnessLevel.advanced => AppColors.advancedCoral,
+  };
 
   IconData _iconFor(FitnessLevel level) => switch (level) {
-        FitnessLevel.beginner => Icons.directions_run_rounded,
-        FitnessLevel.intermediate => Icons.fitness_center_rounded,
-        FitnessLevel.advanced => Icons.local_fire_department_rounded,
-      };
+    FitnessLevel.beginner => Icons.directions_run_rounded,
+    FitnessLevel.intermediate => Icons.fitness_center_rounded,
+    FitnessLevel.advanced => Icons.local_fire_department_rounded,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -41,41 +43,42 @@ class RankStep extends StatelessWidget {
           for (var i = 0; i < FitnessLevel.values.length; i++) ...[
             if (i > 0) const SizedBox(height: 12),
             _LevelCard(
-              level: FitnessLevel.values[i],
-              accent: _accentFor(FitnessLevel.values[i]),
-              icon: _iconFor(FitnessLevel.values[i]),
-              selected: selectedLevel == FitnessLevel.values[i],
-              onTap: () => onLevelSelected(FitnessLevel.values[i]),
-            )
+                  level: FitnessLevel.values[i],
+                  accent: _accentFor(FitnessLevel.values[i]),
+                  icon: _iconFor(FitnessLevel.values[i]),
+                  selected: selectedLevel == FitnessLevel.values[i],
+                  onTap: () => onLevelSelected(FitnessLevel.values[i]),
+                )
                 .animate(delay: Duration(milliseconds: 80 + i * 80))
                 .fadeIn(duration: 280.ms, curve: Curves.easeOut)
                 .slideY(begin: 0.05, end: 0, duration: 300.ms),
           ],
-          const SizedBox(height: 16),
-          Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.group_add_rounded,
-                  size: 15,
-                  color: AppColors.grayMain.withValues(alpha: 0.8),
-                ),
-                const SizedBox(width: 7),
-                Flexible(
-                  child: Text(
-                    'Tu rango se mostrará junto a tu nombre en la Liga.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: AppColors.grayMain.withValues(alpha: 0.85),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+          if (showLeagueHint) const SizedBox(height: 16),
+          if (showLeagueHint)
+            Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.group_add_rounded,
+                    size: 15,
+                    color: AppColors.grayMain.withValues(alpha: 0.8),
+                  ),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: Text(
+                      'Tu rango se mostrará junto a tu nombre en la Liga.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppColors.grayMain.withValues(alpha: 0.85),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -191,9 +194,13 @@ class _LevelCard extends StatelessWidget {
                 ),
               ),
               child: selected
-                  ? Icon(Icons.check_rounded,
+                  ? Icon(
+                      Icons.check_rounded,
                       size: 15,
-                      color: accent == AppColors.volt ? Colors.black : Colors.white)
+                      color: accent == AppColors.volt
+                          ? Colors.black
+                          : Colors.white,
+                    )
                   : null,
             ),
           ],

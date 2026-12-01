@@ -14,7 +14,12 @@ import '../widgets/weekly_progress_card.dart';
 class TrainingView extends ConsumerWidget {
   final VoidCallback onGoToLeague;
 
-  const TrainingView({super.key, required this.onGoToLeague});
+  final VoidCallback onGoToProfile;
+  const TrainingView({
+    super.key,
+    required this.onGoToLeague,
+    required this.onGoToProfile,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -55,19 +60,23 @@ class TrainingView extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      CircleAvatar(
-                        radius: 18,
-                        backgroundColor: AppColors.carbon,
-                        foregroundImage: hasPhoto
-                            ? NetworkImage(photoUrl)
-                            : null,
-                        onForegroundImageError: hasPhoto ? (_, _) {} : null,
-                        child: Text(
-                          initials,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
+                      IconButton(
+                        tooltip: 'Abrir perfil',
+                        onPressed: onGoToProfile,
+                        icon: CircleAvatar(
+                          radius: 18,
+                          backgroundColor: AppColors.carbon,
+                          foregroundImage: hasPhoto
+                              ? NetworkImage(photoUrl)
+                              : null,
+                          onForegroundImageError: hasPhoto ? (_, _) {} : null,
+                          child: Text(
+                            initials,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
