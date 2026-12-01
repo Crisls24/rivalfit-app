@@ -9,6 +9,9 @@ import 'package:rivalfit/app/widgets/app_card.dart';
 import 'package:rivalfit/features/home/presentation/widgets/muscle_map_card.dart';
 import 'package:rivalfit/features/home/presentation/widgets/progress_emblem.dart';
 
+import '../widgets/weekly_progress_card.dart';
+import '../widgets/weight_history_card.dart';
+
 class ProgressView extends ConsumerWidget {
   final List<String> earnedTrophies;
 
@@ -46,6 +49,13 @@ class ProgressView extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 24),
+            const AppCard(
+              showShadow: false,
+              child: WeeklyProgressCard(showGoal: true),
+            ),
+            const SizedBox(height: 16),
+            const WeightHistoryCard(),
+            const SizedBox(height: 20),
             if (state.isLoading) const LinearProgressIndicator(),
             if (state.hasError)
               TextButton(
