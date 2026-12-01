@@ -4,12 +4,10 @@ import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:rivalfit/features/exercise/domain/models/saved_training_session.dart';
 import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
 
-const weeklySessionGoal = 3;
-
 class WeeklyProgressCard extends ConsumerWidget {
-  const WeeklyProgressCard({super.key, this.showGoal = false});
+  const WeeklyProgressCard({super.key});
 
-  final bool showGoal;
+  static const _goal = 3;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -38,17 +36,17 @@ class WeeklyProgressCard extends ConsumerWidget {
           !completedAt.isBefore(mondayUtc) &&
           completedAt.isBefore(nextMondayUtc);
     }).length;
-    final completed = (count ?? 0) >= weeklySessionGoal;
+    final completed = (count ?? 0) >= _goal;
     final status = count == null
         ? (sessions.hasError ? 'Avance no disponible' : 'Cargando…')
-        : (completed ? 'Meta cumplida' : 'Meta $weeklySessionGoal sesiones');
+        : (completed ? 'Meta cumplida' : 'Meta $_goal sesiones');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          showGoal ? 'Mi objetivo semanal' : 'Esta semana',
-          style: const TextStyle(
+        const Text(
+          'Esta semana',
+          style: TextStyle(
             color: AppColors.carbon,
             fontWeight: FontWeight.w700,
           ),
@@ -56,9 +54,7 @@ class WeeklyProgressCard extends ConsumerWidget {
         if (count != null) ...[
           const SizedBox(height: 4),
           Text(
-            showGoal
-                ? '$count de $weeklySessionGoal sesiones'
-                : '$count ${count == 1 ? 'sesión' : 'sesiones'}',
+            '$count ${count == 1 ? 'sesión' : 'sesiones'}',
             style: const TextStyle(
               color: AppColors.carbon,
               fontSize: 25,

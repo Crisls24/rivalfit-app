@@ -5,16 +5,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 
-import '../widgets/avatar_selector.dart';
-import '../profile_alias.dart';
-import '../weight_history.dart';
-import '../../../home/presentation/widgets/weekly_progress_card.dart';
+import '../widgets/identity_step.dart';
+import '../widgets/metrics_step.dart';
+import '../widgets/rank_step.dart';
 import '../widgets/step_indicator.dart';
 import '../widgets/volt_button.dart';
 
-/// Configuración inicial de identidad, métricas y objetivo semanal.
+/// Onboarding de perfil en 3 pasos — "Forja tu perfil".
+///
+/// Rediseño "Card Flotante Plana":
+///   • Fondo arena con textura dot-grid sutil.
+///   • StepIndicator numerado (01/02/03) con burbujas animadas.
+///   • Header con número de paso en ghosting + título bold.
+///   • Cada paso vive en su propio widget (identity / metrics / rank).
+///
+/// Toda la lógica de estado, subida y navegación se mantiene intacta.
 class CompleteProfilePage extends ConsumerStatefulWidget {
   const CompleteProfilePage({super.key});
 
@@ -26,16 +34,20 @@ class CompleteProfilePage extends ConsumerStatefulWidget {
 class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
   // ─────────────────────── Estado ───────────────────────
   final _nameController = TextEditingController();
-  final _aliasController = TextEditingController();
-  final _weightController = TextEditingController();
-  final _heightController = TextEditingController();
-  final _identity = GlobalKey<FormState>();
-  final _metrics = GlobalKey<FormState>();
+  final _nameFocusNode = FocusNode();
+  bool _nameFocused = false;
+
+  final _ageController = TextEditingController();
+  final _ageFocusNode = FocusNode();
+  bool _ageFocused = false;
+
   int _step = 1;
+  FitnessLevel? _fitnessLevel;
+  double _weightKg = 70;
+  int _heightCm = 170;
 
   Uint8List? _avatarBytes;
   String? _avatarUrl;
-  String? _avatarFileName;
   bool _uploadingAvatar = false;
   bool _saving = false;
 
@@ -44,19 +56,34 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
   @override
   void initState() {
     super.initState();
-    final user = ref.read(authControllerProvider).user;
-    _nameController.text = user?.displayName ?? '';
-    _aliasController.text = user?.alias ?? '';
+    _nameController.text =
+        ref.read(authControllerProvider).user?.displayName ?? '';
+    _nameFocusNode.addListener(_onNameFocusChange);
+    _ageFocusNode.addListener(_onAgeFocusChange);
+  }
+
+  void _onNameFocusChange() {
+    final focused = _nameFocusNode.hasFocus;
+    if (focused != _nameFocused) setState(() => _nameFocused = focused);
+  }
+
+  void _onAgeFocusChange() {
+    final focused = _ageFocusNode.hasFocus;
+    if (focused != _ageFocused) setState(() => _ageFocused = focused);
   }
 
   @override
   void dispose() {
+    _nameFocusNode.removeListener(_onNameFocusChange);
+    _nameFocusNode.dispose();
     _nameController.dispose();
-    _aliasController.dispose();
-    _weightController.dispose();
-    _heightController.dispose();
+    _ageFocusNode.removeListener(_onAgeFocusChange);
+    _ageFocusNode.dispose();
+    _ageController.dispose();
     super.dispose();
   }
+
+  // ─────────────────────── Computed ───────────────────────
 
   bool get _fetching {
     final state = ref.read(authControllerProvider);
@@ -64,6 +91,27 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
             state.status == AuthStatus.loading) &&
         state.user == null;
   }
+
+  bool get _hasName => _nameController.text.trim().isNotEmpty;
+
+  int? get _age => int.tryParse(_ageController.text.trim());
+
+  bool get _hasValidAge {
+    final age = _age;
+    return age != null && age >= 13 && age <= 99;
+  }
+
+  String get _alias {
+    final name = _nameController.text.trim().toLowerCase();
+    return name.replaceAll(RegExp(r'\s+'), '');
+  }
+
+  Color get _accent => switch (_fitnessLevel) {
+        FitnessLevel.beginner => AppColors.volt,
+        FitnessLevel.intermediate => AppColors.intermediateOrange,
+        FitnessLevel.advanced => AppColors.advancedCoral,
+        null => AppColors.volt,
+      };
 
   String get _initials {
     final name = _nameController.text.trim();
@@ -82,16 +130,7 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
 
   // ─────────────────────── Acciones ───────────────────────
 
-  void _goTo(int step) {
-    if (_saving || _uploadingAvatar || step == _step) return;
-    if (step > _step) {
-      if (step != _step + 1) return;
-      final form = _step == 1 ? _identity : _metrics;
-      if (form.currentState?.validate() != true) return;
-    }
-    FocusScope.of(context).unfocus();
-    setState(() => _step = step);
-  }
+  void _goTo(int step) => setState(() => _step = step);
 
   Future<void> _handleSkip() async {
     await ref.read(authControllerProvider.notifier).skipProfile();
@@ -100,82 +139,62 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
   }
 
   Future<void> _pickAvatar() async {
-    if (_uploadingAvatar || _saving) return;
-    setState(() => _uploadingAvatar = true);
-    try {
-      final file = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 85,
+    final file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1024,
+      maxHeight: 1024,
+      imageQuality: 85,
+    );
+    if (file == null || !mounted) return;
+
+    final bytes = await file.readAsBytes();
+    if (!mounted) return;
+
+    setState(() {
+      _avatarBytes = bytes;
+      _uploadingAvatar = true;
+    });
+
+    final result = await ref
+        .read(authControllerProvider.notifier)
+        .uploadAvatar(bytes: bytes, fileName: file.name);
+
+    if (!mounted) return;
+    setState(() {
+      _uploadingAvatar = false;
+      if (result.url != null) _avatarUrl = result.url;
+    });
+
+    if (result.url != null) {
+      _showSnack('Foto de perfil actualizada', bg: AppColors.success);
+    } else {
+      _showSnack(
+        'No se pudo subir la foto. ${result.error ?? 'Inténtalo de nuevo.'}',
       );
-      if (file == null || !mounted) return;
-      final bytes = await file.readAsBytes();
-      if (!mounted) return;
-      setState(() {
-        _avatarBytes = bytes;
-        _avatarFileName = file.name;
-        _avatarUrl = null;
-      });
-    } on Exception {
-      _showSnack('No se pudo abrir la foto.', bg: AppColors.danger);
-    } finally {
-      if (mounted) setState(() => _uploadingAvatar = false);
     }
   }
 
   Future<void> _handleSave() async {
-    if (_saving || _uploadingAvatar) return;
-    final owner = ref.read(authControllerProvider).user?.id;
-    if (owner == null) return;
     FocusScope.of(context).unfocus();
+
     setState(() => _saving = true);
     final notifier = ref.read(authControllerProvider.notifier);
-    try {
-      if (_avatarBytes case final bytes? when _avatarUrl == null) {
-        final result = await notifier.uploadAvatar(
-          bytes: bytes,
-          fileName: _avatarFileName!,
-        );
-        if (!mounted) return;
-        if (result.url == null) {
-          _showSnack(
-            'No se pudo guardar la foto. Inténtalo de nuevo.',
-            bg: AppColors.danger,
-          );
-          return;
-        }
-        _avatarUrl = result.url;
-      }
-      if (parseWeightEntry(_weightController.text) case final weight?) {
-        await saveWeightEntry(owner, weight);
-      }
-      if (!mounted || ref.read(authControllerProvider).user?.id != owner) {
-        return;
-      }
-      await notifier.completeProfile(
-        displayName: _nameController.text.trim(),
-        alias: normalizeProfileAlias(_aliasController.text),
-        heightCm: int.tryParse(_heightController.text.trim()),
-        avatarUrl: _avatarUrl,
-      );
-    } on Exception {
-      _showSnack(
-        'No se pudieron guardar tus datos. Inténtalo de nuevo.',
-        bg: AppColors.danger,
-      );
-      return;
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+    await notifier.completeProfile(
+      displayName: _nameController.text.trim(),
+      fitnessLevel: _fitnessLevel!,
+      weightKg: _weightKg,
+      heightCm: _heightCm,
+      avatarUrl: _avatarUrl,
+    );
     if (!mounted) return;
+
     final state = ref.read(authControllerProvider);
+    setState(() => _saving = false);
+
     if (state.status == AuthStatus.authenticated &&
         state.user?.isProfileComplete == true) {
-      _showSnack(
-        'Perfil completado. Bienvenido a RivalFit!',
-        bg: AppColors.success,
-      );
+      _showSnack('Perfil completado. Bienvenido a RivalFit!',
+          bg: AppColors.success);
       context.go('/home');
     } else {
       _showSnack(
@@ -207,105 +226,105 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
     // (ej. loading → authenticated) para que _fetching se recalcule.
     ref.watch(authControllerProvider);
     return PopScope(
-      canPop: _step == 1 && !_saving && !_uploadingAvatar,
+      canPop: _step == 1,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-        if (_step > 1 && !_saving) _goTo(_step - 1);
+        if (_step > 1) _goTo(_step - 1);
       },
       child: Scaffold(
-        backgroundColor: AppColors.iceBackground,
-        resizeToAvoidBottomInset: true,
-        body: _fetching
-            ? const Center(
-                child: CircularProgressIndicator(color: AppColors.volt),
-              )
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Fondo limpio con gradiente extremadamente sutil
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Colors.white, AppColors.iceBackground],
-                      ),
+      backgroundColor: AppColors.iceBackground,
+      resizeToAvoidBottomInset: true,
+      body: _fetching
+          ? const Center(
+              child: CircularProgressIndicator(color: AppColors.volt),
+            )
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                // Fondo limpio con gradiente extremadamente sutil
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.white, AppColors.iceBackground],
                     ),
                   ),
-                  SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildTopBar(),
-                          const SizedBox(height: 10),
+                ),
+                SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildTopBar(),
+                        const SizedBox(height: 10),
 
-                          // Stepper numerado (tap para ir al paso)
-                          StepIndicator(
-                            currentStep: _step,
-                            accent: AppColors.volt,
-                            onStepTap: (step) => _goTo(step),
+                        // Stepper numerado (tap para ir al paso)
+                        StepIndicator(
+                          currentStep: _step,
+                          accent: _accent,
+                          onStepTap: (step) => _goTo(step),
+                        ),
+                        SizedBox(height: _step > 1 ? 28 : 16),
+
+                        // Header con número ghost + título
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 240),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          transitionBuilder: (child, anim) => FadeTransition(
+                            opacity: CurvedAnimation(
+                              parent: anim,
+                              curve: Curves.easeOut,
+                            ),
+                            child: child,
                           ),
-                          SizedBox(height: _step > 1 ? 28 : 16),
+                          child: KeyedSubtree(
+                            key: ValueKey('h$_step'),
+                            child: _buildStepHeader(),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
 
-                          // Header con número ghost + título
-                          AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 240),
+                        // Contenido del paso
+                        Expanded(
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 300),
                             switchInCurve: Curves.easeOutCubic,
                             switchOutCurve: Curves.easeInCubic,
-                            transitionBuilder: (child, anim) => FadeTransition(
-                              opacity: CurvedAnimation(
+                            transitionBuilder: (child, anim) {
+                              final curved = CurvedAnimation(
                                 parent: anim,
-                                curve: Curves.easeOut,
-                              ),
-                              child: child,
-                            ),
+                                curve: Curves.easeOutCubic,
+                              );
+                              return FadeTransition(
+                                opacity: curved,
+                                child: SlideTransition(
+                                  position: Tween<Offset>(
+                                    begin: const Offset(0.04, 0.03),
+                                    end: Offset.zero,
+                                  ).animate(curved),
+                                  child: child,
+                                ),
+                              );
+                            },
                             child: KeyedSubtree(
-                              key: ValueKey('h$_step'),
-                              child: _buildStepHeader(),
+                              key: ValueKey(_step),
+                              child: _buildStepContent(),
                             ),
                           ),
-                          const SizedBox(height: 4),
+                        ),
+                        const SizedBox(height: 12),
 
-                          // Contenido del paso
-                          Expanded(
-                            child: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 300),
-                              switchInCurve: Curves.easeOutCubic,
-                              switchOutCurve: Curves.easeInCubic,
-                              transitionBuilder: (child, anim) {
-                                final curved = CurvedAnimation(
-                                  parent: anim,
-                                  curve: Curves.easeOutCubic,
-                                );
-                                return FadeTransition(
-                                  opacity: curved,
-                                  child: SlideTransition(
-                                    position: Tween<Offset>(
-                                      begin: const Offset(0.04, 0.03),
-                                      end: Offset.zero,
-                                    ).animate(curved),
-                                    child: child,
-                                  ),
-                                );
-                              },
-                              child: KeyedSubtree(
-                                key: ValueKey(_step),
-                                child: _buildStepContent(),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-
-                          // CTA
-                          _buildCta(),
-                        ],
-                      ),
+                        // CTA
+                        _buildCta(),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
+            ),
       ),
     );
   }
@@ -315,15 +334,9 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
   /// Número de paso en ghosting grande (02) + título bold + subtítulo.
   Widget _buildStepHeader() {
     const headers = [
-      ('Tu perfil', 'Tu nombre, alias y foto aparecerán en tu perfil.'),
-      (
-        'Tus métricas',
-        'Puedes agregar tu estatura o registrar tu primer peso en Progreso.',
-      ),
-      (
-        'Tu objetivo semanal',
-        'Completa $weeklySessionGoal sesiones y sigue tu avance en Progreso.',
-      ),
+      ('Identidad de combate', 'Elige el alias y el avatar con el que te verán.'),
+      ('Tus métricas\nbase', 'Estos datos se requieren para ajustarnos a ti.'),
+      ('Define tu rango', 'Elige el nivel que mejor representa tu punto de partida.'),
     ];
     final (title, subtitle) = headers[_step - 1];
 
@@ -358,102 +371,38 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
   // ─────────────────────── Contenido por paso ───────────────────────
 
   Widget _buildStepContent() => switch (_step) {
-    1 => Form(
-      key: _identity,
-      child: ListView(
-        children: [
-          Center(
-            child: AvatarSelector(
-              image: _avatarProvider(),
-              initials: _initials,
-              uploading: _uploadingAvatar,
-              onTap: _pickAvatar,
-              radius: 46,
-            ),
+        1 => IdentityStep(
+            avatarImage: _avatarProvider(),
+            initials: _initials,
+            uploading: _uploadingAvatar,
+            onPickAvatar: _pickAvatar,
+            nameController: _nameController,
+            nameFocusNode: _nameFocusNode,
+            nameFocused: _nameFocused,
+            hasName: _hasName,
+            alias: _alias,
+            onNameChanged: () => setState(() {}),
+            onUnfocus: () => FocusScope.of(context).unfocus(),
+            ageController: _ageController,
+            ageFocusNode: _ageFocusNode,
+            ageFocused: _ageFocused,
+            hasAge: _hasValidAge,
+            onAgeChanged: () => setState(() {}),
+            onAgeUnfocus: () => FocusScope.of(context).unfocus(),
           ),
-          Center(
-            child: TextButton(
-              onPressed: _pickAvatar,
-              child: const Text('Elegir foto'),
-            ),
+        2 => MetricsStep(
+            weightKg: _weightKg,
+            heightCm: _heightCm,
+            onWeightChanged: (v) => setState(() => _weightKg = v),
+            onHeightChanged: (v) => setState(() => _heightCm = v),
           ),
-          _field(
-            _nameController,
-            'Nombre',
-            maxLength: 50,
-            validator: (value) =>
-                (value ?? '').trim().isEmpty ? 'Escribe tu nombre' : null,
+        _ => RankStep(
+            selectedLevel: _fitnessLevel,
+            onLevelSelected: (level) => setState(() => _fitnessLevel = level),
           ),
-          const SizedBox(height: 12),
-          _field(
-            _aliasController,
-            'Alias',
-            maxLength: 30,
-            validator: validateProfileAlias,
-          ),
-        ],
-      ),
-    ),
-    2 => Form(
-      key: _metrics,
-      child: ListView(
-        children: [
-          _field(
-            _heightController,
-            'Estatura (cm)',
-            keyboard: TextInputType.number,
-            validator: (value) =>
-                (value ?? '').trim().isEmpty ||
-                    (int.tryParse(value!.trim()) ?? 0) > 0
-                ? null
-                : 'Escribe una estatura válida',
-          ),
-          const SizedBox(height: 16),
-          _field(
-            _weightController,
-            'Peso inicial (kg)',
-            keyboard: const TextInputType.numberWithOptions(decimal: true),
-            validator: (value) =>
-                (value ?? '').trim().isEmpty || parseWeightEntry(value!) != null
-                ? null
-                : 'Escribe un peso válido',
-          ),
-        ],
-      ),
-    ),
-    _ => const Align(
-      alignment: Alignment.topCenter,
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 28),
-        child: Icon(
-          Icons.calendar_today_rounded,
-          color: AppColors.carbon,
-          size: 64,
-        ),
-      ),
-    ),
-  };
+      };
 
-  Widget _field(
-    TextEditingController controller,
-    String label, {
-    int? maxLength,
-    TextInputType? keyboard,
-    required FormFieldValidator<String> validator,
-  }) => TextFormField(
-    controller: controller,
-    maxLength: maxLength,
-    keyboardType: keyboard,
-    validator: validator,
-    style: const TextStyle(color: AppColors.carbon),
-    decoration: InputDecoration(
-      labelText: label,
-      labelStyle: const TextStyle(color: AppColors.grayMain),
-      filled: true,
-      fillColor: Colors.white,
-      border: const OutlineInputBorder(),
-    ),
-  );
+  // ─────────────────────── Top bar ───────────────────────
 
   Widget _buildTopBar() {
     return Row(
@@ -473,7 +422,7 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
             ],
           ),
           child: TextButton(
-            onPressed: _saving || _uploadingAvatar ? null : _handleSkip,
+            onPressed: _handleSkip,
             style: TextButton.styleFrom(
               foregroundColor: AppColors.grayMain,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -499,7 +448,7 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
         backgroundColor: AppColors.carbon,
         textColor: Colors.white,
         icon: Icons.arrow_forward,
-        onPressed: _uploadingAvatar ? null : () => _goTo(2),
+        onPressed: (_hasName && _hasValidAge) ? () => _goTo(2) : null,
       );
     }
     if (_step == 2) {
@@ -512,13 +461,13 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
       );
     }
     return VoltButton(
-      text: 'Empezar a entrenar',
+      text: 'Entrar a la Liga',
       backgroundColor: AppColors.carbon,
       textColor: Colors.white,
       icon: Icons.arrow_forward,
       iconColor: AppColors.volt,
       isLoading: _saving,
-      onPressed: _saving ? null : _handleSave,
+      onPressed: _fitnessLevel != null ? _handleSave : null,
     );
   }
 }

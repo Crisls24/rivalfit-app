@@ -3,11 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
 
 import '../tabs/progress_view.dart';
-import '../tabs/profile_view.dart';
-
-import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
-import 'package:rivalfit/features/league/presentation/controllers/league_providers.dart';
-
+import '../tabs/settings_view.dart';
 import '../tabs/training_view.dart';
 
 import 'package:rivalfit/features/league/presentation/pages/league_view.dart';
@@ -44,25 +40,11 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(authControllerProvider.select((state) => state.user), (
-      before,
-      after,
-    ) {
-      if (before == null || after == null || before.id != after.id) return;
-      if (before.displayName != after.displayName ||
-          before.alias != after.alias ||
-          before.photoUrl != after.photoUrl) {
-        ref.read(leagueControllerProvider.notifier).loadRanking();
-      }
-    });
     final tabs = [
-      TrainingView(
-        onGoToLeague: () => _selectTab(1),
-        onGoToProfile: () => _selectTab(3),
-      ),
+      TrainingView(onGoToLeague: () => _selectTab(1)),
       const LeagueView(),
       _progressVisited ? const ProgressView() : const SizedBox.shrink(),
-      const ProfileView(),
+      const SettingsView(),
     ];
     return Scaffold(
       backgroundColor: AppColors.iceBackground,
@@ -142,9 +124,9 @@ class _HomePageState extends ConsumerState<HomePage> {
             label: 'Progreso',
           ),
           NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: 'Perfil',
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings_rounded),
+            label: 'Ajustes',
           ),
         ],
       ),

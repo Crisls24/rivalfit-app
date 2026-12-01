@@ -6,35 +6,34 @@ enum FitnessLevel {
   advanced;
 
   String get storageValue => switch (this) {
-    FitnessLevel.beginner => 'beginner',
-    FitnessLevel.intermediate => 'intermediate',
-    FitnessLevel.advanced => 'advanced',
-  };
+        FitnessLevel.beginner => 'beginner',
+        FitnessLevel.intermediate => 'intermediate',
+        FitnessLevel.advanced => 'advanced',
+      };
 
   String get label => switch (this) {
-    FitnessLevel.beginner => 'Novato',
-    FitnessLevel.intermediate => 'Intermedio',
-    FitnessLevel.advanced => 'Avanzado',
-  };
+        FitnessLevel.beginner => 'Novato',
+        FitnessLevel.intermediate => 'Intermedio',
+        FitnessLevel.advanced => 'Avanzado',
+      };
 
   String get description => switch (this) {
-    FitnessLevel.beginner => 'Estoy empezando',
-    FitnessLevel.intermediate => 'Entreno con constancia',
-    FitnessLevel.advanced => 'Voy por mi mejor versión',
-  };
+        FitnessLevel.beginner => 'Estoy empezando',
+        FitnessLevel.intermediate => 'Entreno con constancia',
+        FitnessLevel.advanced => 'Voy por mi mejor versión',
+      };
 
   static FitnessLevel? fromStorage(String? value) => switch (value) {
-    'beginner' => FitnessLevel.beginner,
-    'intermediate' => FitnessLevel.intermediate,
-    'advanced' => FitnessLevel.advanced,
-    _ => null,
-  };
+        'beginner' => FitnessLevel.beginner,
+        'intermediate' => FitnessLevel.intermediate,
+        'advanced' => FitnessLevel.advanced,
+        _ => null,
+      };
 }
 
 class User {
   final String id;
   final String displayName;
-  final String? alias;
   final String email;
   final String? photoUrl;
   final AuthProviderType authProvider;
@@ -52,7 +51,6 @@ class User {
   const User({
     required this.id,
     required this.displayName,
-    this.alias,
     required this.email,
     this.photoUrl,
     required this.authProvider,
