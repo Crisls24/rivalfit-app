@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:rivalfit/core/error/failures.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
 
@@ -56,6 +57,13 @@ abstract class AuthRepository {
     required FitnessLevel fitnessLevel,
     required double weightKg,
     required int heightCm,
+    String? avatarUrl,
+  });
+
+  Future<User?> updateProfile({
+    required String displayName,
+    String? alias,
+    int? heightCm,
     String? avatarUrl,
   });
 

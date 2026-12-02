@@ -26,7 +26,7 @@ internal class DailyStepsChannel(
 
     init {
         channel.setMethodCallHandler { call, result ->
-            if (call.method !in setOf("today", "requestAccess", "openSettings")) {
+            if (call.method !in setOf("today", "week", "requestAccess", "openSettings")) {
                 result.notImplemented()
             } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 result.success(mapOf("status" to "unsupported"))
@@ -38,6 +38,7 @@ internal class DailyStepsChannel(
                         call.method == "openSettings" -> openSettings(result)
                         call.method == "requestAccess" && !hasAccess() -> requestAccess(result)
                         !hasAccess() -> result.success(mapOf("status" to "permission"))
+                        call.method == "week" -> readWeek(manager, result)
                         else -> readToday(manager, result)
                     }
                 } catch (_: SecurityException) {
@@ -86,6 +87,45 @@ internal class DailyStepsChannel(
             "denied"
         }
         result.success(mapOf("status" to status))
+    }
+
+    @android.annotation.TargetApi(34)
+    private fun readWeek(manager: HealthConnectManager, result: MethodChannel.Result) {
+        val now = ZonedDateTime.now()
+        val monday = now.toLocalDate().minusDays((now.dayOfWeek.value - 1).toLong())
+        val daily = mutableMapOf<String, Long>()
+        fun readDay(offset: Int) {
+            if (offset >= now.dayOfWeek.value) {
+                result.success(mapOf("status" to "ready", "days" to daily))
+                return
+            }
+            val day = monday.plusDays(offset.toLong())
+            val start = day.atStartOfDay(now.zone).toInstant()
+            val end = minOf(day.plusDays(1).atStartOfDay(now.zone).toInstant(), now.toInstant())
+            val range = TimeInstantRangeFilter.Builder().setStartTime(start)
+                .setEndTime(if (end.isAfter(start)) end else start.plusMillis(1)).build()
+            val request = AggregateRecordsRequest.Builder<Long>(range)
+                .addAggregationType(StepsRecord.STEPS_COUNT_TOTAL).build()
+            try {
+                manager.aggregate(request, activity.mainExecutor,
+                    object : OutcomeReceiver<AggregateRecordsResponse<Long>, HealthConnectException> {
+                        override fun onResult(response: AggregateRecordsResponse<Long>) {
+                            response.get(StepsRecord.STEPS_COUNT_TOTAL)?.let {
+                                daily[day.toString()] = it
+                            }
+                            readDay(offset + 1)
+                        }
+
+                        override fun onError(error: HealthConnectException) {
+                            result.success(mapOf("status" to if (hasAccess()) "error" else "permission"))
+                        }
+                    },
+                )
+            } catch (_: RuntimeException) {
+                result.success(mapOf("status" to if (hasAccess()) "error" else "permission"))
+            }
+        }
+        readDay(0)
     }
 
     @android.annotation.TargetApi(34)

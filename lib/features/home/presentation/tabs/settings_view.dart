@@ -1,35 +1,51 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
-import 'package:rivalfit/app/widgets/app_card.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
+import 'package:rivalfit/features/exercise/data/datasources/training_session_file_store.dart';
+import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Tab "Ajustes": edición de perfil (próximo flujo), preferencias de
-/// notificaciones y cierre de sesión. El logout vive aquí, fuera del AppBar.
-class SettingsView extends ConsumerWidget {
+class SettingsView extends ConsumerStatefulWidget {
   const SettingsView({super.key});
 
-  void _comingSoon(BuildContext context) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('Próximamente'),
-          backgroundColor: AppColors.carbon,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+  @override
+  ConsumerState<SettingsView> createState() => _SettingsViewState();
+}
+
+class _SettingsViewState extends ConsumerState<SettingsView> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+      if (mounted) Navigator.pop(context);
+    } on Exception {
+      if (mounted) {
+        setState(
+          () =>
+              _error = 'No se pudo completar la solicitud. Inténtalo de nuevo.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
-  Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
+  Future<void> _confirmSignOut(BuildContext context) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Text(
           'Cerrar sesión',
           style: TextStyle(
@@ -49,9 +65,7 @@ class SettingsView extends ConsumerWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.grayMain,
-            ),
+            style: TextButton.styleFrom(foregroundColor: AppColors.grayMain),
             child: const Text('Cancelar'),
           ),
           FilledButton(
@@ -70,138 +84,152 @@ class SettingsView extends ConsumerWidget {
     );
 
     if (confirmed == true && context.mounted) {
-      await ref.read(authControllerProvider.notifier).signOut();
+      await _run(() async {
+        await ref.read(authControllerProvider.notifier).signOut();
+      });
     }
   }
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return SafeArea(
-      bottom: false,
-      child: SingleChildScrollView(
-        physics: const ClampingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Ajustes',
-              style: TextStyle(
-                color: AppColors.carbon,
-                fontSize: 26,
-                fontWeight: FontWeight.w900,
-                height: 1.1,
-              ),
-            ),
-            const SizedBox(height: 5),
-            const Text(
-              'Tu cuenta y tus preferencias.',
-              style: TextStyle(
-                color: AppColors.grayMain,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 24),
-            AppCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  _SettingsTile(
-                    icon: Icons.person_outline_rounded,
-                    title: 'Editar perfil y métricas',
-                    onTap: () => _comingSoon(context),
-                  ),
-                  const Divider(color: AppColors.subtleBorder, height: 1),
-                  _SettingsTile(
-                    icon: Icons.local_fire_department_outlined,
-                    title: 'Nivel de actividad',
-                    onTap: () => _comingSoon(context),
-                  ),
-                  const Divider(color: AppColors.subtleBorder, height: 1),
-                  _SettingsTile(
-                    icon: Icons.notifications_none_rounded,
-                    title: 'Notificaciones',
-                    onTap: () => _comingSoon(context),
-                  ),
-                  const Divider(color: AppColors.subtleBorder, height: 1),
-                  _SettingsTile(
-                    icon: Icons.language_rounded,
-                    title: 'Idioma',
-                    onTap: () => _comingSoon(context),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            AppCard(
-              padding: EdgeInsets.zero,
-              showShadow: false,
-              child: _SettingsTile(
-                icon: Icons.logout_rounded,
-                title: 'Cerrar sesión',
-                destructive: true,
-                showChevron: false,
-                onTap: () => _confirmSignOut(context, ref),
-              ),
-            ),
-          ],
-        ),
-      ),
+  Future<void> _confirmDelete() async {
+    final client = Supabase.instance.client;
+    final owner = client.auth.currentUser?.id;
+    if (owner == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => const _DeleteConfirmation(),
     );
+    if (confirmed != true || !mounted) return;
+    await _run(() async {
+      if (client.auth.currentUser?.id != owner) {
+        throw StateError('Cambió la cuenta');
+      }
+      final activeStore = ref
+          .read(trainingSessionRepositoryProvider)
+          .valueOrNull
+          ?.store;
+      final response = await client.functions
+          .invoke('delete-account', body: {'confirmation': 'ELIMINAR'})
+          .timeout(const Duration(seconds: 45));
+      final body = response.data;
+      if (response.status != 200 || body is! Map || body['deleted'] != true) {
+        throw StateError('La cuenta no se eliminó');
+      }
+      try {
+        if (client.auth.currentUser?.id == owner) {
+          await client.auth.signOut(scope: SignOutScope.local);
+        }
+      } finally {
+        final store = activeStore?.ownerId == owner
+            ? activeStore!
+            : TrainingSessionFileStore(
+                root: await getApplicationDocumentsDirectory(),
+                ownerId: owner,
+              );
+        await store.clear();
+      }
+    });
   }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Text(
+              'Ajustes de cuenta',
+              style: TextStyle(
+                fontSize: 21,
+                fontWeight: FontWeight.w800,
+                color: AppColors.carbon,
+              ),
+            ),
+          ),
+          ListTile(
+            enabled: !_busy,
+            leading: const Icon(Icons.logout_rounded, color: AppColors.carbon),
+            title: const Text(
+              'Cerrar sesión',
+              style: TextStyle(color: AppColors.carbon),
+            ),
+            onTap: () => _confirmSignOut(context),
+          ),
+          ListTile(
+            enabled: !_busy,
+            leading: const Icon(
+              Icons.delete_outline_rounded,
+              color: AppColors.danger,
+            ),
+            title: const Text(
+              'Eliminar cuenta',
+              style: TextStyle(color: AppColors.danger),
+            ),
+            onTap: _confirmDelete,
+          ),
+          if (_busy) const LinearProgressIndicator(),
+          if (_error case final error?)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                error,
+                style: const TextStyle(color: AppColors.danger),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
-// ─────────────────────────────────────────────
+class _DeleteConfirmation extends StatefulWidget {
+  const _DeleteConfirmation();
+  @override
+  State<_DeleteConfirmation> createState() => _DeleteConfirmationState();
+}
 
-class _SettingsTile extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final VoidCallback onTap;
-  final bool destructive;
-  final bool showChevron;
-
-  const _SettingsTile({
-    required this.icon,
-    required this.title,
-    required this.onTap,
-    this.destructive = false,
-    this.showChevron = true,
-  });
+class _DeleteConfirmationState extends State<_DeleteConfirmation> {
+  bool _confirmed = false;
 
   @override
-  Widget build(BuildContext context) {
-    final color = destructive ? AppColors.danger : AppColors.carbon;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(22),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Icon(icon, size: 21, color: color),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                title,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            if (showChevron)
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: AppColors.grayMain.withValues(alpha: 0.6),
-              ),
-          ],
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Eliminar cuenta'),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'Se eliminarán tu perfil, tus entrenamientos y tus registros de peso. Escribe ELIMINAR para confirmar.',
         ),
+        const SizedBox(height: 12),
+        TextField(
+          autocorrect: false,
+          enableSuggestions: false,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(labelText: 'Confirmación'),
+          onChanged: (value) => setState(
+            () => _confirmed = value.trim().toUpperCase() == 'ELIMINAR',
+          ),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context, false),
+        child: const Text('Cancelar'),
       ),
-    );
-  }
+      FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.danger,
+          foregroundColor: Colors.white,
+        ),
+        onPressed: _confirmed ? () => Navigator.pop(context, true) : null,
+        child: const Text('Eliminar para siempre'),
+      ),
+    ],
+  );
 }

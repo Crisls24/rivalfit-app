@@ -3,13 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
 
 import '../tabs/progress_view.dart';
-import '../tabs/settings_view.dart';
+import '../tabs/profile_view.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../league/presentation/controllers/league_providers.dart';
 import '../tabs/training_view.dart';
 
 import 'package:rivalfit/features/league/presentation/pages/league_view.dart';
 
 /// Shell principal de la app. Una barra inferior navega entre las 4 secciones:
-/// Entrenar, Liga/amigos, Mi progreso y Ajustes. [IndexedStack] conserva el
+/// Entrenar, Liga/amigos, Mi progreso y Perfil. [IndexedStack] conserva el
 /// estado de cada tab mientras se navega entre ellas.
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key, this.openLeague = false});
@@ -40,11 +42,22 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(authControllerProvider.select((state) => state.user), (
+      before,
+      after,
+    ) {
+      if (before == null || after == null || before.id != after.id) return;
+      if (before.displayName != after.displayName ||
+          before.alias != after.alias ||
+          before.photoUrl != after.photoUrl) {
+        ref.read(leagueControllerProvider.notifier).loadRanking();
+      }
+    });
     final tabs = [
       TrainingView(onGoToLeague: () => _selectTab(1)),
       const LeagueView(),
       _progressVisited ? const ProgressView() : const SizedBox.shrink(),
-      const SettingsView(),
+      if (_index == 3) const ProfileView() else const SizedBox.shrink(),
     ];
     return Scaffold(
       backgroundColor: AppColors.iceBackground,
@@ -124,9 +137,9 @@ class _HomePageState extends ConsumerState<HomePage> {
             label: 'Progreso',
           ),
           NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings_rounded),
-            label: 'Ajustes',
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'Perfil',
           ),
         ],
       ),

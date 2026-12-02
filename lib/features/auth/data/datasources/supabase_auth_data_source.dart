@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SupabaseAuthDataSource {
@@ -9,7 +10,7 @@ class SupabaseAuthDataSource {
   final SupabaseClient _client;
 
   SupabaseAuthDataSource({SupabaseClient? client})
-      : _client = client ?? Supabase.instance.client;
+    : _client = client ?? Supabase.instance.client;
 
   GoTrueClient get _auth => _client.auth;
 
@@ -80,14 +81,12 @@ class SupabaseAuthDataSource {
     required String code,
   }) async {
     final response = await _auth
-        .verifyOTP(
-          email: email,
-          token: code,
-          type: OtpType.recovery,
-        )
+        .verifyOTP(email: email, token: code, type: OtpType.recovery)
         .timeout(_requestTimeout);
     if (response.session == null) {
-      throw const AuthException('No se pudo verificar el código. Inténtalo de nuevo.');
+      throw const AuthException(
+        'No se pudo verificar el código. Inténtalo de nuevo.',
+      );
     }
   }
 
@@ -101,7 +100,9 @@ class SupabaseAuthDataSource {
 
   /// Actualiza el user_metadata del usuario autenticado.
   Future<void> updateUserMetadata(Map<String, dynamic> metadata) async {
-    await _auth.updateUser(UserAttributes(data: metadata));
+    await _auth
+        .updateUser(UserAttributes(data: metadata))
+        .timeout(_requestTimeout);
   }
 
   /// Sube la foto de perfil al bucket 'avatars' y devuelve su URL publica.
@@ -120,7 +121,11 @@ class SupabaseAuthDataSource {
         'public/$userId/avatar_${DateTime.now().millisecondsSinceEpoch}.$ext';
     await _client.storage
         .from('avatars')
-        .uploadBinary(path, bytes, fileOptions: const FileOptions(upsert: false));
+        .uploadBinary(
+          path,
+          bytes,
+          fileOptions: const FileOptions(upsert: false),
+        );
     return _client.storage.from('avatars').getPublicUrl(path);
   }
 

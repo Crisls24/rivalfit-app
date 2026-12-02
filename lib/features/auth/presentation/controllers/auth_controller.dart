@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rivalfit/app/route_keeper.dart';
@@ -51,7 +52,8 @@ class AuthState {
   static const _unset = Object();
 }
 
-class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserver {
+class AuthController extends StateNotifier<AuthState>
+    with WidgetsBindingObserver {
   /// Si el OAuth se cancela o el navegador nunca redirige por el deep link,
   /// volvemos a unauthenticated para que el boton no quede congelado en loading.
   static const _oauthTimeout = Duration(seconds: 60);
@@ -116,7 +118,8 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
         );
         // ignore: avoid_print
         print(
-            '[auth] ${DateTime.now().millisecondsSinceEpoch} usuario=${user == null ? "null" : user.email}');
+          '[auth] ${DateTime.now().millisecondsSinceEpoch} usuario=${user == null ? "null" : user.email}',
+        );
       },
       onError: (Object error) {
         _oauthInFlight = false;
@@ -200,7 +203,9 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
   /// Nunca dejar el estado colgado en loading ante un error imprevisto.
   String _friendlyUnexpected(Object error) {
     final raw = error.toString().toLowerCase();
-    if (raw.contains('timeout') || raw.contains('socket') || raw.contains('connection')) {
+    if (raw.contains('timeout') ||
+        raw.contains('socket') ||
+        raw.contains('connection')) {
       return 'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.';
     }
     return 'Ocurrió un error inesperado. Inténtalo de nuevo.';
@@ -248,11 +253,7 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
 
   Future<void> signOut() async {
     await _repo.signOut();
-    state = state.copyWith(
-      status: AuthStatus.unauthenticated,
-      user: null,
-      profileSkippedThisSession: false,
-    );
+    if (mounted) state = const AuthState(status: AuthStatus.unauthenticated);
   }
 
   /// Marca/desmarca el flujo de recuperacion de contrasena. Mientras este
@@ -281,16 +282,37 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
       avatarUrl: avatarUrl,
     );
     if (result.user != null) {
-      state = AuthState(
-        status: AuthStatus.authenticated,
-        user: result.user,
-      );
+      state = AuthState(status: AuthStatus.authenticated, user: result.user);
     } else {
       state = state.copyWith(
         status: AuthStatus.error,
         errorMessage: result.error?.message ?? 'Error al guardar perfil',
       );
     }
+  }
+
+  Future<bool> saveProfileSettings({
+    required String displayName,
+    String? alias,
+    int? heightCm,
+    String? avatarUrl,
+  }) async {
+    final owner = state.user?.id;
+    if (owner == null || state.status != AuthStatus.authenticated) return false;
+    final updated = await _repo.updateProfile(
+      displayName: displayName,
+      alias: alias,
+      heightCm: heightCm,
+      avatarUrl: avatarUrl,
+    );
+    if (!mounted ||
+        state.user?.id != owner ||
+        state.status != AuthStatus.authenticated ||
+        updated?.id != owner) {
+      return false;
+    }
+    state = state.copyWith(user: updated);
+    return true;
   }
 
   /// Persiste is_profile_complete = false y permite esta sesion llegar a /home.
@@ -310,7 +332,10 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
     }
     final result = await _repo.uploadAvatar(bytes: bytes, fileName: fileName);
     if (result.url != null) return (url: result.url, error: null);
-    return (url: null, error: result.error?.message ?? 'No se pudo subir la foto');
+    return (
+      url: null,
+      error: result.error?.message ?? 'No se pudo subir la foto',
+    );
   }
 
   void clearError() {
@@ -318,7 +343,8 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
   }
 }
 
-final authControllerProvider =
-    StateNotifierProvider<AuthController, AuthState>((ref) {
-  return AuthController(ref.watch(authRepositoryProvider));
-});
+final authControllerProvider = StateNotifierProvider<AuthController, AuthState>(
+  (ref) {
+    return AuthController(ref.watch(authRepositoryProvider));
+  },
+);

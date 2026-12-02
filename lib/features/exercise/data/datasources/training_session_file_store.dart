@@ -78,6 +78,10 @@ class TrainingSessionFileStore {
     return records;
   });
 
+  Future<void> clear() => _serialize(() async {
+    if (await _directory.exists()) await _directory.delete(recursive: true);
+  });
+
   Future<void> save(SavedTrainingSession record) => _serialize(() async {
     if (record.ownerId != ownerId) throw ArgumentError('Wrong owner');
     await _directory.create(recursive: true);
