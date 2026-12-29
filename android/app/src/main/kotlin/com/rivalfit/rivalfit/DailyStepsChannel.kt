@@ -15,6 +15,7 @@ import android.os.OutcomeReceiver
 import android.os.ext.SdkExtensions
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
+import java.time.LocalDate
 import java.time.ZonedDateTime
 
 internal class DailyStepsChannel(
@@ -38,7 +39,12 @@ internal class DailyStepsChannel(
                         call.method == "openSettings" -> openSettings(result)
                         call.method == "requestAccess" && !hasAccess() -> requestAccess(result)
                         !hasAccess() -> result.success(mapOf("status" to "permission"))
-                        call.method == "week" -> readWeek(manager, result)
+                        call.method == "week" -> readDays(
+                            manager,
+                            call.argument<String>("start")?.let(LocalDate::parse),
+                            call.argument<Int>("days") ?: 7,
+                            result,
+                        )
                         else -> readToday(manager, result)
                     }
                 } catch (_: SecurityException) {
@@ -90,16 +96,25 @@ internal class DailyStepsChannel(
     }
 
     @android.annotation.TargetApi(34)
-    private fun readWeek(manager: HealthConnectManager, result: MethodChannel.Result) {
+    private fun readDays(
+        manager: HealthConnectManager,
+        startDay: LocalDate?,
+        count: Int,
+        result: MethodChannel.Result,
+    ) {
         val now = ZonedDateTime.now()
-        val monday = now.toLocalDate().minusDays((now.dayOfWeek.value - 1).toLong())
+        val today = now.toLocalDate()
+        val first = startDay ?: today.minusDays((now.dayOfWeek.value - 1).toLong())
+        val maxCount = count.coerceIn(1, 31)
         val daily = mutableMapOf<String, Long>()
+        var incomplete = false
         fun readDay(offset: Int) {
-            if (offset >= now.dayOfWeek.value) {
-                result.success(mapOf("status" to "ready", "days" to daily))
+            val day = first.plusDays(offset.toLong())
+            if (offset >= maxCount || day.isAfter(today)) {
+                val status = if (incomplete) "partial" else "ready"
+                result.success(mapOf("status" to status, "days" to daily))
                 return
             }
-            val day = monday.plusDays(offset.toLong())
             val start = day.atStartOfDay(now.zone).toInstant()
             val end = minOf(day.plusDays(1).atStartOfDay(now.zone).toInstant(), now.toInstant())
             val range = TimeInstantRangeFilter.Builder().setStartTime(start)
@@ -117,7 +132,12 @@ internal class DailyStepsChannel(
                         }
 
                         override fun onError(error: HealthConnectException) {
-                            result.success(mapOf("status" to if (hasAccess()) "error" else "permission"))
+                            if (!hasAccess()) {
+                                result.success(mapOf("status" to "permission"))
+                            } else {
+                                incomplete = true
+                                readDay(offset + 1)
+                            }
                         }
                     },
                 )

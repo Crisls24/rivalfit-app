@@ -4,18 +4,19 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/core/steps/daily_steps.dart';
 
-class DailyStepsCard extends StatefulWidget {
+class DailyStepsCard extends ConsumerStatefulWidget {
   const DailyStepsCard({super.key});
 
   @override
-  State<DailyStepsCard> createState() => _DailyStepsCardState();
+  ConsumerState<DailyStepsCard> createState() => _DailyStepsCardState();
 }
 
-class _DailyStepsCardState extends State<DailyStepsCard>
+class _DailyStepsCardState extends ConsumerState<DailyStepsCard>
     with WidgetsBindingObserver {
-  static const _channel = MethodChannel('rivalfit/daily_steps');
   static const _stepControl = MethodChannel('rivalfit/cardio');
   static const _stepEvents = EventChannel('rivalfit/cardio_steps');
   static const _appSettings = MethodChannel('rivalfit/app_settings');
@@ -129,6 +130,7 @@ class _DailyStepsCardState extends State<DailyStepsCard>
                 _liveDelta += event;
                 _estimate = math.max(_estimate, _liveBase + _liveDelta);
               });
+              _publish();
             },
             onError: (Object error) {
               _cancelLive();
@@ -155,18 +157,24 @@ class _DailyStepsCardState extends State<DailyStepsCard>
     }
   }
 
-  Future<Map<Object?, Object?>> _invoke(String method) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return const {'status': 'unsupported'};
-    }
+  /// Shares the total on screen with Perfil. Only call it after an await or
+  /// from a sensor event, never while widgets are building.
+  void _publish() {
+    final day = _readDay;
+    final value = _status == 'ready' && _steps != null && day != null
+        ? (day: DateUtils.dateOnly(day), steps: _estimate)
+        : null;
+    final shared = ref.read(todayStepsProvider.notifier);
+    if (shared.state != value) shared.state = value;
+  }
+
+  Future<Map<String, dynamic>> _invoke(String method) async {
     try {
-      final response = _channel.invokeMapMethod<Object?, Object?>(method);
-      final result = method == 'requestAccess'
-          ? await response
-          : await response.timeout(const Duration(seconds: 15));
+      final result = await callDailySteps(
+        method,
+        timeout: method == 'requestAccess' ? null : const Duration(seconds: 15),
+      );
       return result ?? const {'status': 'error'};
-    } on MissingPluginException {
-      return const {'status': 'unsupported'};
     } catch (_) {
       return const {'status': 'error'};
     }
@@ -194,6 +202,15 @@ class _DailyStepsCardState extends State<DailyStepsCard>
     if (reply['status'] == 'granted') {
       reply = await _invoke('today');
       if (!mounted) return;
+    }
+    if (method == 'openSettings' && reply['status'] == 'error') {
+      setState(() => _working = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Abre Health Connect desde Ajustes de Android.'),
+        ),
+      );
+      return;
     }
     setState(() {
       _working = false;
@@ -224,6 +241,7 @@ class _DailyStepsCardState extends State<DailyStepsCard>
         _estimate = 0;
       }
     });
+    _publish();
     if (!DateUtils.isSameDay(day, DateTime.now())) {
       await _refresh();
     } else if (_status == 'ready') {
@@ -257,17 +275,17 @@ class _DailyStepsCardState extends State<DailyStepsCard>
     final ready = _status == 'ready' && _steps != null;
     final (detail, actionLabel, method) = switch (_status) {
       'permission' when _denied => (
-        'Da acceso a tus pasos desde Health Connect.',
-        'Abrir ajustes',
+        'Permite que RivalFit lea tus pasos en Health Connect.',
+        'Revisar permiso',
         'openSettings',
       ),
       'permission' => (
-        'Conecta tus pasos para ver tu actividad aunque cierres RivalFit.',
+        'RivalFit lee tus pasos de Health Connect para mostrar tu avance diario.',
         'Conectar pasos',
         'requestAccess',
       ),
       'needsSource' => (
-        'Vincula una app o un dispositivo que registre tus pasos en Health Connect.',
+        'Tienes acceso. Vincula la app que registra tus pasos en Health Connect.',
         'Abrir Health Connect',
         'openSettings',
       ),
@@ -340,15 +358,22 @@ class _DailyStepsCardState extends State<DailyStepsCard>
             minHeight: 2,
           ),
         ],
-        if (actionLabel != null)
-          TextButton(
-            style: TextButton.styleFrom(
+        if (actionLabel != null) ...[
+          const SizedBox(height: 8),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.carbon,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              side: const BorderSide(color: AppColors.grayMain),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             ),
             onPressed: _working ? null : () => _refresh(method),
-            child: Text(actionLabel),
+            child: Text(actionLabel, textAlign: TextAlign.center),
           ),
+        ],
       ],
     );
   }

@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/core/steps/daily_steps.dart';
 import 'package:rivalfit/features/home/presentation/widgets/daily_steps_card.dart';
 
 void main() {
@@ -24,18 +27,38 @@ void main() {
     }
   });
 
-  Future<void> showCard(WidgetTester tester) async {
+  Future<void> showCard(
+    WidgetTester tester, {
+    double width = 320,
+    double textScale = 1,
+  }) async {
     await tester.binding.setSurfaceSize(const Size(320, 600));
     await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(splashFactory: NoSplash.splashFactory),
-        home: const Scaffold(
-          body: SingleChildScrollView(child: DailyStepsCard()),
+      ProviderScope(
+        child: MaterialApp(
+          theme: ThemeData(splashFactory: NoSplash.splashFactory),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: width,
+                child: MediaQuery(
+                  data: MediaQueryData(
+                    textScaler: TextScaler.linear(textScale),
+                  ),
+                  child: const SingleChildScrollView(child: DailyStepsCard()),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
   }
+
+  int? sharedSteps(WidgetTester tester) => ProviderScope.containerOf(
+    tester.element(find.byType(DailyStepsCard)),
+  ).read(todayStepsProvider)?.steps;
 
   Future<void> hideCard(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox.shrink());
@@ -62,10 +85,16 @@ void main() {
           : {'status': 'permission'};
     });
 
-    await showCard(tester);
+    await showCard(tester, width: 118, textScale: 1.3);
     expect(calls, ['today']);
-    expect(find.text('Conectar pasos'), findsOneWidget);
-    await tester.tap(find.text('Conectar pasos'));
+    final connect = find.widgetWithText(OutlinedButton, 'Conectar pasos');
+    expect(connect, findsOneWidget);
+    expect(
+      tester.widget<OutlinedButton>(connect).style?.side?.resolve({})?.color,
+      AppColors.grayMain,
+    );
+    expect(tester.getSize(connect).height, greaterThanOrEqualTo(48));
+    await tester.tap(connect);
     await tester.pumpAndSettle();
     expect(find.text('432'), findsOneWidget);
 
@@ -75,19 +104,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('768'), findsOneWidget);
     expect(calls, ['today', 'requestAccess', 'today', 'today']);
+    expect(sharedSteps(tester), 768);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    allowed = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(sharedSteps(tester), isNull);
     await hideCard(tester);
   });
 
   testWidgets('shows the missing data source instead of a zero total', (
     tester,
   ) async {
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      channel,
-      (_) async => {'status': 'needsSource', 'steps': 0},
-    );
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      calls.add(call.method);
+      return call.method == 'openSettings'
+          ? {'status': 'settingsOpened'}
+          : {'status': 'needsSource', 'steps': 0};
+    });
     await showCard(tester);
     expect(find.text('Abrir Health Connect'), findsOneWidget);
     expect(find.text('0'), findsNothing);
+    await tester.tap(find.text('Abrir Health Connect'));
+    await tester.pumpAndSettle();
+    expect(calls, ['today', 'openSettings']);
+    await hideCard(tester);
+  });
+
+  testWidgets('offers to review permission after the user denies access', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      calls.add(call.method);
+      return {
+        'status': switch (call.method) {
+          'requestAccess' => 'denied',
+          'openSettings' => 'error',
+          _ => 'permission',
+        },
+      };
+    });
+
+    await showCard(tester);
+    await tester.tap(find.text('Conectar pasos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Revisar permiso'));
+    await tester.pumpAndSettle();
+    expect(calls, ['today', 'requestAccess', 'openSettings']);
+    expect(find.text('Revisar permiso'), findsOneWidget);
+    expect(
+      find.text('Abre Health Connect desde Ajustes de Android.'),
+      findsOneWidget,
+    );
     await hideCard(tester);
   });
 
@@ -146,6 +221,7 @@ void main() {
       expect(controlCalls, ['prepareDaily', 'prepareDaily']);
       await emitSteps();
       expect(find.text('441'), findsOneWidget);
+      expect(sharedSteps(tester), 441);
       await hideCard(tester);
     },
   );
