@@ -25,18 +25,29 @@ class TrainingProgress {
   final int legReps;
   final int chestArmReps;
 
+  /// Core work is kept on this phone, so it never adds to the rank.
+  final int coreReps;
+  final int plankSeconds;
+
   const TrainingProgress(
     this.confirmedReps,
     this.pendingReps, {
     this.legReps = 0,
     this.chestArmReps = 0,
+    this.coreReps = 0,
+    this.plankSeconds = 0,
   });
 
   factory TrainingProgress.fromSessions(List<SavedTrainingSession> sessions) {
     final confirmed = <String, TrainingSessionResult>{};
     final pending = <String, int>{};
+    final personal = <String, TrainingSessionResult>{};
     for (final session in sessions) {
       final result = session.result;
+      if (session.state == SavedSessionState.personal &&
+          session.countsAsWorkout) {
+        personal[result.sessionId] = result;
+      }
       if (!result.eligibleForSubmission) continue;
       if (session.state == SavedSessionState.confirmed) {
         confirmed[result.sessionId] = result;
@@ -59,11 +70,22 @@ class TrainingProgress {
           break;
       }
     }
+    var coreReps = 0;
+    var plankSeconds = 0;
+    for (final result in personal.values) {
+      if (result.exerciseId == TrainingMovement.plank.id) {
+        plankSeconds += result.holdDuration.inSeconds;
+      } else {
+        coreReps += result.validReps;
+      }
+    }
     return TrainingProgress(
       total,
       pending.values.fold(0, (sum, reps) => sum + reps),
       legReps: legReps,
       chestArmReps: chestArmReps,
+      coreReps: coreReps,
+      plankSeconds: plankSeconds,
     );
   }
 

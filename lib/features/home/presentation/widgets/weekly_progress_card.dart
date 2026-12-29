@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
-import 'package:rivalfit/features/exercise/domain/models/saved_training_session.dart';
 import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
 
 class WeeklyProgressCard extends ConsumerWidget {
@@ -24,18 +23,16 @@ class WeeklyProgressCard extends ConsumerWidget {
       monday.month,
       monday.day + DateTime.daysPerWeek,
     ).toUtc();
-    final count = sessions.valueOrNull?.where((session) {
-      final completedAt = session.result.endedAtUtc;
-      final saved = switch (session.state) {
-        SavedSessionState.pending ||
-        SavedSessionState.confirmed => session.result.eligibleForSubmission,
-        SavedSessionState.personal => session.result.eligibleForLocalHistory,
-        _ => false,
-      };
-      return saved &&
-          !completedAt.isBefore(mondayUtc) &&
-          completedAt.isBefore(nextMondayUtc);
-    }).length;
+    final count = sessions.valueOrNull
+        ?.where((session) {
+          final completedAt = session.result.endedAtUtc;
+          return session.countsAsWorkout &&
+              !completedAt.isBefore(mondayUtc) &&
+              completedAt.isBefore(nextMondayUtc);
+        })
+        .map((session) => session.result.sessionId)
+        .toSet()
+        .length;
     final completed = (count ?? 0) >= _goal;
     final status = count == null
         ? (sessions.hasError ? 'Avance no disponible' : 'Cargando…')

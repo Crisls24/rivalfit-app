@@ -10,7 +10,11 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       const MaterialApp(
-        home: Scaffold(body: SingleChildScrollView(child: MuscleMapCard())),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MuscleMapCard(core: (reps: 0, plankSeconds: 0)),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -45,7 +49,9 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: SingleChildScrollView(child: MuscleMapCard(legReps: 1)),
+          body: SingleChildScrollView(
+            child: MuscleMapCard(legReps: 1, core: (reps: 0, plankSeconds: 0)),
+          ),
         ),
       ),
     );
@@ -58,7 +64,7 @@ void main() {
     await tester.tap(find.widgetWithText(ChoiceChip, 'Abdomen'));
     await tester.pumpAndSettle();
 
-    expect(find.text('0 reps confirmadas'), findsOneWidget);
+    expect(find.text('0 reps · 0 s de plancha'), findsOneWidget);
     expect(find.text('Sin entrenar'), findsOneWidget);
     expect(find.text('Bronce'), findsNothing);
   });
@@ -80,5 +86,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2 reps confirmadas'), findsOneWidget);
     expect(find.text('Bronce'), findsOneWidget);
+    // Without core data (Liga) the group is left out.
+    expect(find.text('Abdomen'), findsNothing);
+  });
+  testWidgets('plank time alone counts as core training', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MuscleMapCard(core: (reps: 0, plankSeconds: 40)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Abdomen'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 reps · 40 s de plancha'), findsOneWidget);
+    expect(find.text('Bronce'), findsOneWidget);
+    expect(find.textContaining('confirmadas'), findsNothing);
   });
 }

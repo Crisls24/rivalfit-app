@@ -59,6 +59,10 @@ class ProgressView extends ConsumerWidget {
             MuscleMapCard(
               legReps: progress.legReps,
               chestArmReps: progress.chestArmReps,
+              core: (
+                reps: progress.coreReps,
+                plankSeconds: progress.plankSeconds,
+              ),
             ),
             const SizedBox(height: 24),
             _RankCard(progress: progress),

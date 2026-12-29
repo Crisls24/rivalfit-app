@@ -7,17 +7,23 @@ import 'package:rivalfit/features/home/presentation/widgets/progress_emblem.dart
 
 const _artSize = Size(1024, 1536);
 const _bodyAsset = 'assets/progress/muscle-body.png';
-const _groups = [MuscleGroup.chestArms, MuscleGroup.core, MuscleGroup.legs];
+
+/// Core work saved on this phone. It is not confirmed by the server.
+typedef CoreActivity = ({int reps, int plankSeconds});
 
 /// Mapa interactivo de los grupos musculares.
 class MuscleMapCard extends StatefulWidget {
   final int legReps;
   final int chestArmReps;
+
+  /// Without this data the map leaves the core group out instead of showing 0.
+  final CoreActivity? core;
   final MuscleGroup initialGroup;
   const MuscleMapCard({
     super.key,
     this.legReps = 0,
     this.chestArmReps = 0,
+    this.core,
     this.initialGroup = MuscleGroup.legs,
   });
 
@@ -27,6 +33,11 @@ class MuscleMapCard extends StatefulWidget {
 
 class _MuscleMapCardState extends State<MuscleMapCard> {
   late MuscleGroup _selected = widget.initialGroup;
+  List<MuscleGroup> get _groups => [
+    MuscleGroup.chestArms,
+    if (widget.core != null) MuscleGroup.core,
+    MuscleGroup.legs,
+  ];
 
   void _select(MuscleGroup group) {
     if (group == _selected) return;
@@ -35,6 +46,7 @@ class _MuscleMapCardState extends State<MuscleMapCard> {
 
   @override
   Widget build(BuildContext context) {
+    final core = widget.core;
     return DecoratedBox(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -108,6 +120,8 @@ class _MuscleMapCardState extends State<MuscleMapCard> {
                         child: MuscleBodyMap(
                           legReps: widget.legReps,
                           chestArmReps: widget.chestArmReps,
+                          coreTrained:
+                              core != null && core.reps + core.plankSeconds > 0,
                           selected: _selected,
                         ),
                       );
@@ -117,14 +131,20 @@ class _MuscleMapCardState extends State<MuscleMapCard> {
               ),
             ),
             const SizedBox(height: 8),
-            _MuscleDetail(
-              group: _selected,
-              reps: switch (_selected) {
-                MuscleGroup.legs => widget.legReps,
-                MuscleGroup.chestArms => widget.chestArmReps,
-                _ => 0,
-              },
-            ),
+            if (_selected == MuscleGroup.core && core != null)
+              _MuscleDetail(
+                group: _selected,
+                reps: core.reps + core.plankSeconds,
+                amount: '${core.reps} reps · ${core.plankSeconds} s de plancha',
+                firstStep: '1 rep o 1 s para Bronce',
+              )
+            else
+              _MuscleDetail(
+                group: _selected,
+                reps: _selected == MuscleGroup.legs
+                    ? widget.legReps
+                    : widget.chestArmReps,
+              ),
           ],
         ),
       ),
@@ -138,10 +158,12 @@ class MuscleBodyMap extends StatelessWidget {
     super.key,
     required this.legReps,
     required this.chestArmReps,
+    this.coreTrained = false,
     this.selected,
   });
   final int legReps;
   final int chestArmReps;
+  final bool coreTrained;
   final MuscleGroup? selected;
 
   @override
@@ -157,6 +179,7 @@ class MuscleBodyMap extends StatelessWidget {
               selected,
               legsEarned: legReps > 0,
               chestArmsEarned: chestArmReps > 0,
+              coreEarned: coreTrained,
             ),
           ),
         ),
@@ -206,7 +229,14 @@ class _MuscleDetail extends StatelessWidget {
   final MuscleGroup group;
 
   final int reps;
-  const _MuscleDetail({required this.group, required this.reps});
+  final String? amount;
+  final String firstStep;
+  const _MuscleDetail({
+    required this.group,
+    required this.reps,
+    this.amount,
+    this.firstStep = '1 rep para Bronce',
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -253,7 +283,7 @@ class _MuscleDetail extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '$reps reps confirmadas',
+                    amount ?? '$reps reps confirmadas',
                     style: TextStyle(color: Colors.white, fontSize: 12),
                   ),
                   const SizedBox(height: 6),
@@ -266,7 +296,7 @@ class _MuscleDetail extends StatelessWidget {
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    reps == 0 ? '1 rep para Bronce' : 'Bronce alcanzado',
+                    reps == 0 ? firstStep : 'Bronce alcanzado',
                     style: TextStyle(color: AppColors.textGray, fontSize: 11),
                   ),
                 ],
@@ -283,11 +313,13 @@ class _MuscleOutline extends CustomPainter {
   final MuscleGroup? group;
   final bool legsEarned;
   final bool chestArmsEarned;
+  final bool coreEarned;
 
   const _MuscleOutline(
     this.group, {
     required this.legsEarned,
     required this.chestArmsEarned,
+    required this.coreEarned,
   });
 
   @override
@@ -295,6 +327,7 @@ class _MuscleOutline extends CustomPainter {
     for (final earned in [
       if (legsEarned) MuscleGroup.legs,
       if (chestArmsEarned) MuscleGroup.chestArms,
+      if (coreEarned) MuscleGroup.core,
     ]) {
       final bronze = ProgressEmblemFinish.bronze;
       final region = _scaledRegion(earned, size);
@@ -327,7 +360,8 @@ class _MuscleOutline extends CustomPainter {
   bool shouldRepaint(_MuscleOutline oldDelegate) =>
       group != oldDelegate.group ||
       legsEarned != oldDelegate.legsEarned ||
-      chestArmsEarned != oldDelegate.chestArmsEarned;
+      chestArmsEarned != oldDelegate.chestArmsEarned ||
+      coreEarned != oldDelegate.coreEarned;
 }
 
 Path _scaledRegion(MuscleGroup group, Size size) {
