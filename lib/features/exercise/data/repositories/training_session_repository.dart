@@ -16,6 +16,7 @@ class TrainingSessionRepository {
   List<SavedTrainingSession> _records = [];
   Future<void>? _loading;
   bool _syncing = false;
+  bool _sending = false;
   bool _historyRestored = false;
   bool _closed = false;
   Timer? _timer;
@@ -33,7 +34,9 @@ class TrainingSessionRepository {
 
   List<SavedTrainingSession> get records => List.unmodifiable(_records);
   Stream<void> get changes => _changes.stream;
-  bool get syncing => _syncing;
+
+  /// True only while results are being sent, not on every periodic check.
+  bool get syncing => _sending;
   bool get _ownsAccount => !_closed && currentOwner() == store.ownerId;
 
   Future<void> load() => _loading ??= _refresh().catchError((Object error) {
@@ -50,17 +53,37 @@ class TrainingSessionRepository {
     _emit();
   }
 
+  /// Mirrors in memory what [store] kept, without reading the history again.
+  void _remember(Iterable<SavedTrainingSession> stored) {
+    final byId = {for (final r in _records) r.result.sessionId: r};
+    var changed = false;
+    for (final record in stored) {
+      final id = record.result.sessionId;
+      final known = byId[id];
+      if (known != null &&
+          jsonEncode(known.toJson()) == jsonEncode(record.toJson())) {
+        continue;
+      }
+      byId[id] = record;
+      changed = true;
+    }
+    if (!changed) return;
+    _records = byId.values.toList()
+      ..sort((a, b) => b.result.startedAtUtc.compareTo(a.result.startedAtUtc));
+    _emit();
+  }
+
   Future<void> checkpoint(TrainingSessionResult result) async {
     if (!_ownsAccount) throw StateError('Session account changed');
     await load();
-    await store.save(
+    final stored = await store.save(
       SavedTrainingSession(
         ownerId: store.ownerId,
         result: result,
         state: SavedSessionState.draft,
       ),
     );
-    await _refresh();
+    _remember([stored]);
   }
 
   Future<void> complete(TrainingSessionResult result) async {
@@ -81,7 +104,7 @@ class TrainingSessionRepository {
       }
       return;
     }
-    await store.save(
+    final stored = await store.save(
       SavedTrainingSession(
         ownerId: store.ownerId,
         result: result,
@@ -90,7 +113,7 @@ class TrainingSessionRepository {
             : SavedSessionState.personal,
       ),
     );
-    await _refresh();
+    _remember([stored]);
     if (result.eligibleForSubmission) {
       unawaited(sync().catchError((Object _) {}));
     }
@@ -98,8 +121,11 @@ class TrainingSessionRepository {
 
   Future<void> discardDraft(String id) async {
     if (!_ownsAccount) throw StateError('Session account changed');
-    await store.deleteDraft(id);
-    await _refresh();
+    if (!await store.deleteDraft(id)) return;
+    final left = _records.where((r) => r.result.sessionId != id).toList();
+    if (left.length == _records.length) return;
+    _records = left;
+    _emit();
   }
 
   Future<void> sync({bool force = false}) async {
@@ -107,19 +133,25 @@ class TrainingSessionRepository {
       return;
     }
     _syncing = true;
-    _emit();
     try {
       await load();
       final pending = remote.enabled
-          ? _records.where((r) => r.state == SavedSessionState.pending).toList()
+          ? _records
+                .where(
+                  (r) =>
+                      r.state == SavedSessionState.pending &&
+                      (force ||
+                          r.retryAfter == null ||
+                          !now().isBefore(r.retryAfter!)),
+                )
+                .toList()
           : const <SavedTrainingSession>[];
+      if (pending.isNotEmpty) {
+        _sending = true;
+        _emit();
+      }
       for (final record in pending) {
         if (!_ownsAccount) return;
-        if (!force &&
-            record.retryAfter != null &&
-            now().isBefore(record.retryAfter!)) {
-          continue;
-        }
         final attempts = record.attempts + 1;
         final delay = min(900, 15 * pow(2, min(attempts - 1, 6)).toInt());
         final sending = record.withSync(
@@ -129,8 +161,7 @@ class TrainingSessionRepository {
         );
         // Persist retry timing before the request; process death cannot create
         // an unbounded retry loop. The immutable session ID never changes.
-        await store.save(sending);
-        await _refresh();
+        _remember([await store.save(sending)]);
         SavedTrainingSession response;
         try {
           await remote.submit(sending);
@@ -148,15 +179,17 @@ class TrainingSessionRepository {
           );
         }
         if (!_ownsAccount) return;
-        await store.save(response);
-        await _refresh();
+        _remember([await store.save(response)]);
       }
       if (!_historyRestored && _ownsAccount) {
         await _restoreHistory();
       }
     } finally {
       _syncing = false;
-      _emit();
+      if (_sending) {
+        _sending = false;
+        _emit();
+      }
     }
   }
 
@@ -171,7 +204,7 @@ class TrainingSessionRepository {
     final local = {
       for (final record in _records) record.result.sessionId: record,
     };
-    var saved = false;
+    final restored = <SavedTrainingSession>[];
     try {
       for (final record in history) {
         if (!_ownsAccount) return;
@@ -189,12 +222,11 @@ class TrainingSessionRepository {
                 jsonEncode(record.result.toJson())) {
           continue;
         }
-        await store.save(record);
-        saved = true;
+        restored.add(await store.save(record));
       }
       _historyRestored = _ownsAccount;
     } finally {
-      if (saved && _ownsAccount) await _refresh();
+      if (_ownsAccount) _remember(restored);
     }
   }
 

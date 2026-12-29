@@ -82,7 +82,11 @@ class TrainingSessionFileStore {
     if (await _directory.exists()) await _directory.delete(recursive: true);
   });
 
-  Future<void> save(SavedTrainingSession record) => _serialize(() async {
+  /// Returns the record that is really stored: a write that arrives late is
+  /// ignored and the existing one stays.
+  Future<SavedTrainingSession> save(
+    SavedTrainingSession record,
+  ) => _serialize(() async {
     if (record.ownerId != ownerId) throw ArgumentError('Wrong owner');
     await _directory.create(recursive: true);
     final path = _path(record.result.sessionId);
@@ -91,13 +95,13 @@ class TrainingSessionFileStore {
     if (previous != null &&
         previous.state != SavedSessionState.draft &&
         record.state == SavedSessionState.draft) {
-      return;
+      return previous;
     }
     if (previous != null &&
         (previous.state == SavedSessionState.confirmed ||
             previous.state == SavedSessionState.rejected) &&
         record.state != previous.state) {
-      return;
+      return previous;
     }
     if (previous != null &&
         previous.state != SavedSessionState.draft &&
@@ -115,14 +119,23 @@ class TrainingSessionFileStore {
       await file.delete();
     }
     await temporary.rename(path);
+    return record;
   });
 
-  Future<void> deleteDraft(String id) => _serialize(() async {
+  /// Deletes an interrupted or rejected session. Pending, confirmed and
+  /// personal results are part of the history and are never removed here, and
+  /// then it returns false.
+  Future<bool> deleteDraft(String id) => _serialize(() async {
     final record = await _read(id);
-    if (record != null && record.state != SavedSessionState.draft) return;
+    if (record != null &&
+        record.state != SavedSessionState.draft &&
+        record.state != SavedSessionState.rejected) {
+      return false;
+    }
     for (final suffix in ['', '.bak', '.tmp']) {
       final file = File('${_path(id)}$suffix');
       if (await file.exists()) await file.delete();
     }
+    return true;
   });
 }

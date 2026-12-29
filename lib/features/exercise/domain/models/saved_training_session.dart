@@ -19,6 +19,17 @@ class SavedTrainingSession {
     this.error,
   });
 
+  /// The one rule for which sessions count as training done: camera series that
+  /// were saved. Step sessions stay out because steps are counted on their own.
+  bool get countsAsWorkout =>
+      result.source == TrainingSource.camera &&
+      switch (state) {
+        SavedSessionState.pending ||
+        SavedSessionState.confirmed => result.eligibleForSubmission,
+        SavedSessionState.personal => result.eligibleForLocalHistory,
+        SavedSessionState.draft || SavedSessionState.rejected => false,
+      };
+
   SavedTrainingSession withSync({
     required SavedSessionState state,
     int? attempts,

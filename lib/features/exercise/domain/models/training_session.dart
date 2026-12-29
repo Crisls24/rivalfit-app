@@ -15,6 +15,7 @@ enum TrainingMovement {
   final String id;
   final String rulesVersion;
   final String label;
+  bool get countsForLeague => this == squat || this == pushUp;
 
   static TrainingMovement? forId(String id) =>
       values.where((movement) => movement.id == id).firstOrNull;
@@ -86,8 +87,7 @@ class TrainingSessionResult {
   bool get eligibleForSubmission =>
       source == TrainingSource.camera &&
       validReps > 0 &&
-      (exerciseId == TrainingMovement.squat.id ||
-          exerciseId == TrainingMovement.pushUp.id);
+      TrainingMovement.forId(exerciseId)?.countsForLeague == true;
 
   bool get eligibleForLocalHistory =>
       !eligibleForSubmission &&

@@ -1,17 +1,21 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:rivalfit/core/league_demo_mode.dart';
 
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../data/datasources/training_session_file_store.dart';
 import '../../data/datasources/training_session_supabase_remote.dart';
 import '../../data/repositories/training_session_repository.dart';
 import '../../domain/models/saved_training_session.dart';
+import '../../domain/repositories/training_session_remote.dart';
 
 final trainingLeaguePointsProvider = FutureProvider.autoDispose
     .family<int, String>((ref, sessionId) async {
+      if (leagueDemoMode) return 0;
       final owner = ref.watch(
         authControllerProvider.select((state) => state.user?.id),
       );
@@ -44,15 +48,35 @@ final trainingSessionRepositoryProvider =
       if (disposed) return null;
       final client = Supabase.instance.client;
       repository = TrainingSessionRepository(
-        store: TrainingSessionFileStore(root: root, ownerId: owner),
-        remote: TrainingSessionSupabaseRemote(
-          client,
-          enabled: const bool.fromEnvironment('TRAINING_SYNC_ENABLED'),
+        store: TrainingSessionFileStore(
+          root: leagueDemoMode ? Directory('${root.path}/league_demo') : root,
+          ownerId: owner,
         ),
+        remote: leagueDemoMode
+            ? const _DemoTrainingRemote()
+            : TrainingSessionSupabaseRemote(
+                client,
+                enabled: const bool.fromEnvironment('TRAINING_SYNC_ENABLED'),
+              ),
         currentOwner: () => client.auth.currentUser?.id ?? '',
       );
       return repository;
     });
+
+class _DemoTrainingRemote implements TrainingSessionRemote {
+  const _DemoTrainingRemote();
+
+  @override
+  bool get enabled => false;
+
+  @override
+  Future<List<SavedTrainingSession>> fetchHistory(String ownerId) async => [];
+
+  @override
+  Future<void> submit(SavedTrainingSession session) async {
+    throw const TrainingSessionRejected();
+  }
+}
 
 final savedTrainingSessionsProvider =
     StreamProvider.autoDispose<List<SavedTrainingSession>>((ref) async* {
@@ -64,9 +88,20 @@ final savedTrainingSessionsProvider =
         return;
       }
       await repository.load();
-      yield repository.records;
-      unawaited(repository.sync().catchError((Object _) {}));
-      await for (final _ in repository.changes) {
+      // Changes are buffered from here on, so none is lost before the loop
+      // below starts listening.
+      final updates = StreamController<void>();
+      final subscription = repository.changes.listen(
+        updates.add,
+        onDone: updates.close,
+      );
+      try {
         yield repository.records;
+        unawaited(repository.sync().catchError((Object _) {}));
+        await for (final _ in updates.stream) {
+          yield repository.records;
+        }
+      } finally {
+        await subscription.cancel();
       }
     });
