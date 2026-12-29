@@ -29,6 +29,39 @@ enum FitnessLevel {
     'advanced' => FitnessLevel.advanced,
     _ => null,
   };
+
+  String get suggestedRepsHint => switch (this) {
+    FitnessLevel.beginner =>
+      'Empezamos suave: metas sugeridas de ~10–12 reps por serie.',
+    FitnessLevel.intermediate =>
+      'Ritmo constante: metas sugeridas de ~15–20 reps por serie.',
+    FitnessLevel.advanced =>
+      'Modo competitivo: metas sugeridas de 25+ reps por serie.',
+  };
+
+  int get suggestedSquatReps => switch (this) {
+    FitnessLevel.beginner => 10,
+    FitnessLevel.intermediate => 16,
+    FitnessLevel.advanced => 25,
+  };
+
+  int get suggestedPushUpReps => switch (this) {
+    FitnessLevel.beginner => 10,
+    FitnessLevel.intermediate => 15,
+    FitnessLevel.advanced => 25,
+  };
+
+  int get suggestedCrunchReps => switch (this) {
+    FitnessLevel.beginner => 10,
+    FitnessLevel.intermediate => 15,
+    FitnessLevel.advanced => 25,
+  };
+
+  int get suggestedPlankSeconds => switch (this) {
+    FitnessLevel.beginner => 20,
+    FitnessLevel.intermediate => 30,
+    FitnessLevel.advanced => 45,
+  };
 }
 
 class User {
@@ -39,15 +72,12 @@ class User {
   final String? photoUrl;
   final AuthProviderType authProvider;
   final int level;
-  final int totalReps;
-  final int currentStreak;
-  final int longestStreak;
-  final List<dynamic> badges;
   final DateTime createdAt;
   final bool isProfileComplete;
   final FitnessLevel? fitnessLevel;
   final double? weightKg;
   final int? heightCm;
+  final int? ageYears;
 
   const User({
     required this.id,
@@ -57,14 +87,11 @@ class User {
     this.photoUrl,
     required this.authProvider,
     this.level = 0,
-    this.totalReps = 0,
-    this.currentStreak = 0,
-    this.longestStreak = 0,
-    this.badges = const [],
     required this.createdAt,
     this.isProfileComplete = false,
     this.fitnessLevel,
     this.weightKg,
     this.heightCm,
+    this.ageYears,
   });
 }

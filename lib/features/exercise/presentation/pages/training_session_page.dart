@@ -9,22 +9,43 @@ import 'package:rivalfit/app/theme/app_colors.dart';
 
 import '../controllers/training_session_controller.dart';
 import '../controllers/training_camera_controller.dart';
+import '../widgets/goal_celebration.dart';
 import '../widgets/training_setup_guide.dart';
+import '../widgets/training_demo.dart';
 import '../widgets/training_camera_panel.dart';
 import '../controllers/training_storage_providers.dart';
 import '../../data/repositories/training_session_repository.dart';
 import '../../domain/models/saved_training_session.dart';
+import '../../domain/models/training_goal.dart';
 import '../../domain/models/training_session.dart';
 
-/// Guided Android squat session with a live camera preview.
+typedef RoutineSessionStep = ({
+  String progress,
+  String target,
+  int goal,
+  String? nextLabel,
+  String nextAction,
+  TrainingDemo? Function() takeDemo,
+  VoidCallback prepareNext,
+  ValueChanged<int> advance,
+});
+
+/// Guided exercise session with a live camera preview.
 class TrainingSessionPage extends ConsumerStatefulWidget {
   final bool fromLeague;
   final TrainingMovement movement;
+  final RoutineSessionStep? routine;
+
+  /// Goal for a free series, in seconds for the plank and reps otherwise.
+  /// A routine brings its own target.
+  final int? suggestedGoal;
 
   const TrainingSessionPage({
     super.key,
     this.fromLeague = false,
     this.movement = TrainingMovement.squat,
+    this.routine,
+    this.suggestedGoal,
   });
 
   @override
@@ -63,6 +84,7 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
   Timer? _countdown;
   int? _seconds;
   int _previousReps = 0;
+  bool _celebrating = false;
   Timer? _repFeedbackTimer;
 
   @override
@@ -70,6 +92,7 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
     super.initState();
     _camera = TrainingCameraController(
       onObservation: _session.processObservation,
+      repInProgress: () => _session.repInProgress,
       movement: widget.movement,
     );
     WidgetsBinding.instance.addObserver(this);
@@ -216,9 +239,11 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
         if (mounted) setState(() => _storageError = null);
       } catch (_) {
         if (mounted) {
-          setState(
-            () => _storageError = 'No se pudo guardar en este teléfono. Reintenta antes de salir.',
-          );
+          setState(() {
+            _storageError = 'No se pudo guardar en este teléfono. Reintenta antes de salir.';
+            // The result panel has the retry action.
+            _celebrating = false;
+          });
         }
       } finally {
         _queuedWrites--;
@@ -275,11 +300,25 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
         unawaited(_playCue('lost'));
       }
       unawaited(_saveSnapshot());
-      if (phase == TrainingPhase.paused || phase == TrainingPhase.finished) {
+      if (phase == TrainingPhase.finished) {
+        unawaited(
+          _camera.deactivate().then((_) {
+            if (mounted) widget.routine?.prepareNext();
+          }),
+        );
+      } else if (phase == TrainingPhase.paused) {
         unawaited(_camera.deactivate());
       } else if (previous == TrainingPhase.paused && _foreground) {
         unawaited(_camera.activate());
       }
+    }
+    final goal = widget.routine?.goal;
+    if (goal != null &&
+        phase == TrainingPhase.active &&
+        _session.phase == TrainingPhase.active &&
+        _measurement >= goal) {
+      _celebrating = true;
+      _session.finish();
     }
   }
 
@@ -429,6 +468,7 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
       listenable: _session,
       builder: (context, _) {
         final phase = _session.phase;
+        final routine = widget.routine;
         final finished = phase == TrainingPhase.finished;
         final showingGuide = !finished && !_cameraRequested;
         final background = showingGuide
@@ -495,17 +535,36 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
                     ),
                 ],
               ),
-              body: finished
-                  ? _resultPanel(record)
-                  : SafeArea(
-                      child: _cameraRequested
-                          ? _cameraStage(phase)
-                          : TrainingSetupGuide(
-                              movement: widget.movement,
-                              onStart: _openCamera,
-                              audioEnabled: _audioEnabled,
-                            ),
+              body: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (routine != null)
+                    _RoutineProgress(
+                      progress: routine.progress,
+                      target: 'Meta: ${routine.target}',
+                    )
+                  else if (widget.suggestedGoal case final goal?)
+                    _RoutineProgress(
+                      progress: 'Meta sugerida',
+                      target: widget.movement.doseLabel(goal),
                     ),
+                  Expanded(
+                    child: finished
+                        ? _celebrating && routine != null
+                              ? _goalCelebration(routine)
+                              : _resultPanel(record)
+                        : SafeArea(
+                            child: _cameraRequested
+                                ? _cameraStage(phase)
+                                : TrainingSetupGuide(
+                                    movement: widget.movement,
+                                    onStart: _openCamera,
+                                    takeDemo: widget.routine?.takeDemo,
+                                  ),
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -615,8 +674,9 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
                           style: TextStyle(
                             color: _repFeedbackTimer != null
                                 ? AppColors.volt
-                                : Colors.white70,
-                            fontWeight: FontWeight.w700,
+                                : Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
@@ -697,10 +757,24 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
     child: Text(label),
   );
 
+  Widget _goalCelebration(RoutineSessionStep routine) => ListenableBuilder(
+    listenable: _camera,
+    builder: (context, _) => GoalCelebration(
+      result:
+          '${widget.movement.label}: '
+          '${widget.movement.doseLabel(_measurement)}',
+      nextLabel: routine.nextLabel,
+      busy: _queuedWrites > 0 || _closingCamera,
+      onAdvance: () => routine.advance(_measurement),
+      onReview: () => setState(() => _celebrating = false),
+    ),
+  );
+
   Widget _resultPanel(SavedTrainingSession? record) => ListenableBuilder(
     listenable: _camera,
     builder: (context, _) {
       final saving = _queuedWrites > 0;
+      final routine = widget.routine;
       final error = _storageError;
       final syncing = _repository?.syncing ?? false;
       final status = switch (record?.state) {
@@ -744,6 +818,7 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
                       const Text(
                         'Serie terminada',
                         style: TextStyle(
+                          color: AppColors.carbon,
                           fontSize: 24,
                           fontWeight: FontWeight.w800,
                         ),
@@ -752,20 +827,29 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
                         const SizedBox(height: 4),
                         const Text(
                           'Pasaron 10 segundos sin poder seguir tu postura.',
-                          style: TextStyle(color: AppColors.grayMain),
+                          style: TextStyle(color: AppColors.carbon),
                         ),
                       ],
                       const SizedBox(height: 12),
                       _resultMetrics(),
                       const SizedBox(height: 12),
-                      Semantics(liveRegion: true, child: Text(status)),
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          status,
+                          style: const TextStyle(
+                            color: AppColors.carbon,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                       if (_closingCamera ||
                           _camera.status == TrainingCameraStatus.idle)
                         Text(
                           _closingCamera
                               ? 'Cerrando cámara…'
                               : 'Cámara apagada',
-                          style: const TextStyle(color: AppColors.grayMain),
+                          style: const TextStyle(color: AppColors.carbon),
                         ),
                       if (record?.state == SavedSessionState.confirmed)
                         _LeaguePoints(sessionId: record!.result.sessionId),
@@ -782,13 +866,26 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
                         _primary('Reintentar guardado', _saveSnapshot)
                       else
                         _primary(
-                          'Hacer otra serie',
-                          saving || _closingCamera ? null : _startAnotherSeries,
+                          routine?.nextAction ?? 'Hacer otra serie',
+                          saving || _closingCamera
+                              ? null
+                              : routine == null
+                              ? _startAnotherSeries
+                              : () => routine.advance(_measurement),
+                        ),
+                      if (routine != null && error == null)
+                        TextButton(
+                          onPressed: saving || _closingCamera
+                              ? null
+                              : _startAnotherSeries,
+                          child: const Text('Repetir ejercicio'),
                         ),
                       TextButton(
                         onPressed: saving ? null : _requestExit,
                         child: Text(
-                          widget.fromLeague
+                          routine != null
+                              ? 'Salir de la rutina'
+                              : widget.fromLeague
                               ? 'Volver a Liga'
                               : 'Volver a Entrenar',
                         ),
@@ -831,10 +928,16 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(_unit),
+              Text(
+                _unit,
+                style: const TextStyle(
+                  color: AppColors.carbon,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
               Text(
                 _activeTimeLabel,
-                style: const TextStyle(color: AppColors.grayMain),
+                style: const TextStyle(color: AppColors.carbon),
               ),
             ],
           ),
@@ -848,6 +951,68 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
     final minutes = duration.inMinutes.toString().padLeft(2, '0');
     final seconds = (duration.inSeconds % 60).toString().padLeft(2, '0');
     return '$minutes:$seconds · tiempo activo';
+  }
+}
+
+class _RoutineProgress extends StatelessWidget {
+  const _RoutineProgress({required this.progress, required this.target});
+
+  final String progress;
+  final String target;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      bottom: false,
+      minimum: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.carbon,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            runAlignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 6,
+            children: [
+              Text(
+                progress,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppColors.volt,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    target,
+                    style: const TextStyle(
+                      color: AppColors.carbon,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

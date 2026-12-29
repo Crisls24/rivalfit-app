@@ -6,18 +6,19 @@ import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../domain/models/training_session.dart';
+import 'training_demo.dart';
 
 class TrainingSetupGuide extends StatefulWidget {
   const TrainingSetupGuide({
     super.key,
     required this.movement,
     required this.onStart,
-    this.audioEnabled = true,
+    this.takeDemo,
   });
 
   final TrainingMovement movement;
   final VoidCallback onStart;
-  final bool audioEnabled;
+  final TrainingDemo? Function()? takeDemo;
 
   @override
   State<TrainingSetupGuide> createState() => _TrainingSetupGuideState();
@@ -30,6 +31,7 @@ class _TrainingSetupGuideState extends State<TrainingSetupGuide>
   bool _openingCamera = false;
   bool _videoUnavailable = false;
   bool _foreground = true;
+  bool _pausedByUser = false;
   int _playRequest = 0;
 
   @override
@@ -40,17 +42,21 @@ class _TrainingSetupGuideState extends State<TrainingSetupGuide>
   }
 
   void _loadDemo() {
-    if (widget.movement != TrainingMovement.squat) return;
-    final video = VideoPlayerController.asset('assets/videos/sentadillas.mp4');
-    _video = video;
-    unawaited(_initialize(video));
+    final demo = widget.takeDemo?.call() ?? TrainingDemo(widget.movement);
+    _video = demo.controller;
+    unawaited(_initialize(demo));
   }
 
-  Future<void> _initialize(VideoPlayerController video) async {
+  Future<void> _initialize(TrainingDemo demo) async {
+    final video = demo.controller;
     try {
-      await video.initialize();
+      final ready = await demo.ready;
       if (mounted && identical(_video, video)) {
-        await video.setVolume(widget.audioEnabled ? 1 : 0);
+        if (ready) {
+          await _playDemo();
+        } else {
+          setState(() => _videoUnavailable = true);
+        }
       }
     } catch (_) {
       if (mounted && identical(_video, video)) {
@@ -65,18 +71,38 @@ class _TrainingSetupGuideState extends State<TrainingSetupGuide>
     if (oldWidget.movement != widget.movement) {
       _releaseDemo();
       _videoUnavailable = false;
+      _pausedByUser = false;
       _loadDemo();
-    } else if (oldWidget.audioEnabled != widget.audioEnabled &&
-        _video?.value.isInitialized == true) {
-      unawaited(_setDemoVolume(_video!));
     }
   }
 
-  Future<void> _setDemoVolume(VideoPlayerController video) async {
+  bool get _canPlay =>
+      mounted &&
+      _foreground &&
+      !_openingCamera &&
+      !_pausedByUser &&
+      ModalRoute.isCurrentOf(context) != false;
+
+  /// Plays the demo muted and in a loop unless the user paused it.
+  Future<void> _playDemo() async {
+    final video = _video;
+    if (video == null ||
+        !video.value.isInitialized ||
+        video.value.isPlaying ||
+        !_canPlay) {
+      return;
+    }
+    final request = ++_playRequest;
     try {
-      await video.setVolume(widget.audioEnabled ? 1 : 0);
+      await video.setLooping(true);
+      await video.setVolume(0);
+      if (request == _playRequest && identical(_video, video) && _canPlay) {
+        await video.play();
+      }
     } on Exception {
-      // A player being released can no longer accept settings.
+      if (mounted && identical(_video, video)) {
+        setState(() => _videoUnavailable = true);
+      }
     }
   }
 
@@ -91,17 +117,20 @@ class _TrainingSetupGuideState extends State<TrainingSetupGuide>
     }
     if (ModalRoute.isCurrentOf(context) == false) {
       unawaited(_pauseDemo());
+    } else {
+      unawaited(_playDemo());
     }
   }
 
   void _onRouteStatus(AnimationStatus status) {
     if (status == AnimationStatus.reverse) unawaited(_pauseDemo());
+    if (status == AnimationStatus.completed) unawaited(_playDemo());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-    if (!_foreground) unawaited(_pauseDemo());
+    unawaited(_foreground ? _playDemo() : _pauseDemo());
   }
 
   Future<void> _toggleDemo() async {
@@ -112,25 +141,8 @@ class _TrainingSetupGuideState extends State<TrainingSetupGuide>
         !video.value.isInitialized) {
       return;
     }
-    final request = ++_playRequest;
-    try {
-      if (video.value.isPlaying) {
-        await video.pause();
-      } else {
-        await video.setVolume(widget.audioEnabled ? 1 : 0);
-        if (mounted &&
-            request == _playRequest &&
-            identical(_video, video) &&
-            !_openingCamera &&
-            ModalRoute.isCurrentOf(context) != false) {
-          await video.play();
-        }
-      }
-    } on Exception {
-      if (mounted && identical(_video, video)) {
-        setState(() => _videoUnavailable = true);
-      }
-    }
+    _pausedByUser = video.value.isPlaying;
+    await (_pausedByUser ? _pauseDemo() : _playDemo());
   }
 
   Future<void> _pauseDemo() async {
@@ -177,7 +189,7 @@ class _TrainingSetupGuideState extends State<TrainingSetupGuide>
         'Baja la cadera y vuelve a subir',
       ),
       TrainingMovement.pushUp => (
-        'Apóyalo en el piso, un poco de lado. Deja visibles las manos y los pies.',
+        'Apóyalo en el piso, casi de perfil (máximo 20° en diagonal). Deja visibles las manos y los pies.',
         'Baja el pecho y vuelve a subir',
       ),
       TrainingMovement.crunch => (
@@ -248,10 +260,7 @@ class _TrainingSetupGuideState extends State<TrainingSetupGuide>
                       const Text(
                         'El video se analiza en tu teléfono.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppColors.grayMain,
-                          fontSize: 13,
-                        ),
+                        style: TextStyle(color: AppColors.carbon, fontSize: 14),
                       ),
                     ],
                   ),
@@ -302,7 +311,9 @@ class _ExerciseDemo extends StatelessWidget {
         value.isInitialized &&
         !value.hasError &&
         !value.size.isEmpty;
-    final hasPoster = movement == TrainingMovement.squat;
+    final showPoster =
+        movement == TrainingMovement.squat &&
+        (!ready || value.position == Duration.zero);
     return ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: ColoredBox(
@@ -312,7 +323,7 @@ class _ExerciseDemo extends StatelessWidget {
           children: [
             SizedBox(
               height: height,
-              child: hasPoster
+              child: ready || showPoster
                   ? ColoredBox(
                       color: AppColors.panelSoft,
                       child: Stack(
@@ -328,7 +339,7 @@ class _ExerciseDemo extends StatelessWidget {
                               ),
                             ),
                           // Keep the matching frame visible until playback advances.
-                          if (!ready || value.position == Duration.zero)
+                          if (showPoster)
                             Image.asset(
                               'assets/videos/sentadillas-frame.jpg',
                               fit: BoxFit.contain,
@@ -387,7 +398,7 @@ class _ExerciseDemo extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          hasPoster && (unavailable || value?.hasError == true)
+                          unavailable || value?.hasError == true
                               ? 'Video no disponible'
                               : cue,
                           style: const TextStyle(
