@@ -7,6 +7,7 @@ import '../../domain/models/squat_observation.dart';
 import '../../domain/models/training_observation.dart';
 import '../../domain/services/push_up_counter.dart';
 import '../../domain/services/core_counter.dart';
+import '../../domain/services/pose_tracking.dart';
 import '../../domain/services/squat_counter.dart';
 
 enum TrainingPhase { preparation, active, recovering, paused, finished }
@@ -42,8 +43,7 @@ class TrainingSessionController extends ChangeNotifier {
   TrainingPhase _phase = TrainingPhase.preparation;
   bool _postureReady = false;
   int _reps = 0;
-  Duration _hold = Duration.zero;
-  CoreObservation? _lastHold;
+  final _hold = PlankHoldTimer();
   TrainingObservation? _lastUsable;
   Timer? _trackingLossTimer;
   bool _endedAfterTrackingLoss = false;
@@ -51,11 +51,34 @@ class TrainingSessionController extends ChangeNotifier {
   TrainingPhase get phase => _phase;
   bool get postureReady => _postureReady;
   int get reps => _reps;
-  Duration get holdDuration => _hold > _clock.elapsed ? _clock.elapsed : _hold;
+  Duration get holdDuration =>
+      _hold.total > _clock.elapsed ? _clock.elapsed : _hold.total;
   String get feedback => _feedback;
   String? get sessionId => _sessionId;
   TrainingSessionResult? get result => _result;
   bool get endedAfterTrackingLoss => _endedAfterTrackingLoss;
+
+  /// The camera keeps measuring the same side of the body until the rep ends.
+  bool get repInProgress => switch (_counter) {
+    final PushUpCounter counter => counter.repInProgress,
+    final CoreCounter counter => counter.repInProgress,
+    _ => false,
+  };
+
+  Duration get _trackingGapLimit => movement == TrainingMovement.plank
+      ? PlankRules.maximumGap
+      : SquatSessionRules.maximumFrameGap;
+
+  /// Keeps the countdown alive through an isolated bad frame.
+  bool _withinStartGrace(TrainingObservation observation) {
+    final last = _lastUsable;
+    return movement != TrainingMovement.squat &&
+        _phase == TrainingPhase.preparation &&
+        _postureReady &&
+        last != null &&
+        observation.timestamp - last.timestamp <= PoseTrackingRules.startGrace;
+  }
+
   TrainingSessionResult? checkpoint() {
     if (_result != null) return _result;
     if (_startedAt == null || _sessionId == null) return null;
@@ -74,7 +97,7 @@ class TrainingSessionController extends ChangeNotifier {
     var changed = _postureReady != ready;
     _postureReady = ready;
     if (!ready) {
-      _lastHold = null;
+      _hold.interrupt();
       _counter.reset();
       _lastUsable = null;
     }
@@ -138,29 +161,28 @@ class TrainingSessionController extends ChangeNotifier {
         ? Duration.zero
         : observation.timestamp - previous.timestamp;
     if (_phase == TrainingPhase.active) {
-      final lost =
-          gap > SquatSessionRules.maximumFrameGap ||
-          (previous == null && !usable);
+      final lost = gap > _trackingGapLimit || (previous == null && !usable);
       if (lost) {
         _updatePosture(false, trackingGap: gap);
         if (_phase == TrainingPhase.finished) return;
       }
       if (!usable && !lost) {
-        _lastHold = null;
-        if (observation is PushUpObservation &&
-            observation.readiness.bodyVisible) {
-          // Re-arm after an alignment error or a change of the visible side.
-          _counter.reset();
-        } else {
-          _counter.interruptStability();
-        }
+        // The counters and the plank timer decide how long a bad gap may last
+        // when the posture comes back.
+        _counter.interruptStability();
         _setFeedback(_trackingInstruction(observation));
         return;
       }
     }
     if (_phase != TrainingPhase.active) {
-      final ready = usable && observation.readiness.initialPostureReady;
       final recovering = _phase == TrainingPhase.recovering;
+      final ready =
+          usable &&
+          (observation.readiness.initialPostureReady ||
+              (recovering &&
+                  observation is PushUpObservation &&
+                  observation.rearmReady));
+      if (!ready && _withinStartGrace(observation)) return;
       if (recovering && !usable) {
         _watchTrackingLoss(elapsed: gap);
         if (_phase != TrainingPhase.finished) {
@@ -190,12 +212,8 @@ class TrainingSessionController extends ChangeNotifier {
     }
     _lastUsable = observation;
     if (movement == TrainingMovement.plank && observation is CoreObservation) {
-      final previousHold = _lastHold;
       final before = holdDuration.inSeconds;
-      if (previousHold?.side == observation.side) {
-        _hold += observation.timestamp - previousHold!.timestamp;
-      }
-      _lastHold = observation;
+      _hold.addValid(observation.timestamp);
       if (holdDuration.inSeconds != before) notifyListeners();
     }
     final counted = _counter.observe(observation);
@@ -278,7 +296,7 @@ class TrainingSessionController extends ChangeNotifier {
     }
     _cancelTrackingTimeout();
     _clock.stop();
-    _lastHold = null;
+    _hold.interrupt();
     _postureReady = false;
     _lastUsable = null;
     _counter.reset();
@@ -316,8 +334,7 @@ class TrainingSessionController extends ChangeNotifier {
     _postureReady = false;
     _lastUsable = null;
     _reps = 0;
-    _hold = Duration.zero;
-    _lastHold = null;
+    _hold.reset();
     _feedback = _counter.instruction;
     _phase = TrainingPhase.preparation;
     notifyListeners();

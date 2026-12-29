@@ -126,7 +126,9 @@ class TrainingCameraPanel extends StatelessWidget {
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: Colors.white,
-                            height: 1.5,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            height: 1.4,
                           ),
                         ),
                         if (!paused &&

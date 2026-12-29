@@ -6,7 +6,11 @@ class BodyPoint {
   final double x;
   final double y;
   final double confidence;
-  const BodyPoint(this.x, this.y, this.confidence);
+
+  /// Relative depth; smaller is closer to the camera. Experimental in ML Kit,
+  /// so it only breaks ties between both sides of the body.
+  final double z;
+  const BodyPoint(this.x, this.y, this.confidence, [this.z = 0]);
 }
 
 class PostureReadiness {

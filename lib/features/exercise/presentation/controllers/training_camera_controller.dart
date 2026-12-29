@@ -28,11 +28,20 @@ enum TrainingCameraStatus {
 class TrainingCameraController extends ChangeNotifier {
   TrainingCameraController({
     this.onObservation,
+    this.repInProgress,
     this.movement = TrainingMovement.squat,
   });
 
   final ValueChanged<TrainingObservation>? onObservation;
   final TrainingMovement movement;
+
+  /// While it returns true, the measured side of the body does not change.
+  final bool Function()? repInProgress;
+
+  /// Squats keep the interval they were calibrated with.
+  Duration get _frameInterval => movement == TrainingMovement.squat
+      ? const Duration(milliseconds: 150)
+      : const Duration(milliseconds: 90);
   final _gate = PostureReadinessGate();
   final _pushUpGate = PushUpPoseGate();
   final _coreGate = CorePoseGate();
@@ -168,7 +177,7 @@ class TrainingCameraController extends ChangeNotifier {
     if (_closed ||
         !_wanted ||
         _processing != null ||
-        _clock.elapsed - _lastFrame < const Duration(milliseconds: 150)) {
+        _clock.elapsed - _lastFrame < _frameInterval) {
       return;
     }
     _lastFrame = _clock.elapsed;
@@ -221,7 +230,9 @@ class TrainingCameraController extends ChangeNotifier {
       );
       if (_closed || !_wanted || controller != _camera) return;
       _lastResult = _clock.elapsed;
-      if (poses.length != 1) {
+      // The other movements tolerate a short gap, so their gate must see the
+      // empty frame instead of starting over.
+      if (poses.length != 1 && movement == TrainingMovement.squat) {
         _resetPoseGate();
         _reportTrackingLoss(
           const PostureReadiness(
@@ -232,7 +243,6 @@ class TrainingCameraController extends ChangeNotifier {
         );
         return;
       }
-      final pose = poses.single;
       // Landmarks use the input image coordinate system. Normalize with its
       // rotated dimensions so edge checks match the portrait camera feed.
       final sideways =
@@ -241,8 +251,14 @@ class TrainingCameraController extends ChangeNotifier {
       final width = (sideways ? image.height : image.width).toDouble();
       final height = (sideways ? image.width : image.height).toDouble();
       final landmarks = {
-        for (final p in pose.landmarks.values)
-          p.type: BodyPoint(p.x / width, p.y / height, p.likelihood),
+        if (poses.length == 1)
+          for (final p in poses.single.landmarks.values)
+            p.type: BodyPoint(
+              p.x / width,
+              p.y / height,
+              p.likelihood,
+              p.z / width,
+            ),
       };
       _poseFrame.value = Map.unmodifiable(landmarks);
       List<BodyPoint> points(List<PoseLandmarkType> types) => [
@@ -271,6 +287,7 @@ class TrainingCameraController extends ChangeNotifier {
           timestamp: timestamp,
           aspectRatio: aspectRatio,
           plank: plank,
+          repInProgress: repInProgress?.call() ?? false,
         );
         onObservation?.call(observation);
         _update(observation.readiness);
@@ -294,6 +311,7 @@ class TrainingCameraController extends ChangeNotifier {
           ]),
           timestamp: timestamp,
           aspectRatio: aspectRatio,
+          repInProgress: repInProgress?.call() ?? false,
         );
         onObservation?.call(observation);
         _update(observation.readiness);
