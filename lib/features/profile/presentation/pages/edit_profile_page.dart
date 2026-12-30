@@ -1,21 +1,33 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:rivalfit/app/widgets/app_card.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 
-import '../widgets/avatar_selector.dart';
+import '../../domain/body_limits.dart';
 import '../profile_alias.dart';
 
+enum ProfileEditSection {
+  alias('Cambiar alias de Liga'),
+  fitnessLevel('Cambiar nivel de actividad'),
+  height('Corregir estatura');
+
+  const ProfileEditSection(this.title);
+  final String title;
+}
+
 class EditProfilePage extends ConsumerStatefulWidget {
-  const EditProfilePage({super.key, required this.user, this.currentAlias});
+  const EditProfilePage({
+    super.key,
+    required this.user,
+    required this.section,
+    this.currentAlias,
+  });
 
   final User user;
   final String? currentAlias;
+  final ProfileEditSection section;
 
   @override
   ConsumerState<EditProfilePage> createState() => _EditProfilePageState();
@@ -23,55 +35,26 @@ class EditProfilePage extends ConsumerStatefulWidget {
 
 class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   final _form = GlobalKey<FormState>();
-  late final _name = TextEditingController(text: widget.user.displayName);
   late final _alias = TextEditingController(text: widget.currentAlias ?? '');
   late final _height = TextEditingController(
     text: widget.user.heightCm?.toString(),
   );
-  Uint8List? _photo;
-  String? _fileName;
-  String? _uploadedUrl;
+  late FitnessLevel _fitnessLevel =
+      widget.user.fitnessLevel ?? FitnessLevel.beginner;
   bool _busy = false;
-  bool _picking = false;
   String? _error;
 
   @override
   void dispose() {
-    _name.dispose();
     _alias.dispose();
     _height.dispose();
     super.dispose();
   }
 
-  Future<void> _pickPhoto() async {
-    if (_busy || _picking) return;
-    setState(() => _picking = true);
-    try {
-      final file = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 85,
-      );
-      if (file == null) return;
-      final bytes = await file.readAsBytes();
-      if (!mounted) return;
-      setState(() {
-        _photo = bytes;
-        _fileName = file.name;
-        _uploadedUrl = null;
-        _error = null;
-      });
-    } on Exception {
-      if (mounted) setState(() => _error = 'No se pudo abrir la foto.');
-    } finally {
-      if (mounted) setState(() => _picking = false);
-    }
-  }
-
   Future<void> _save() async {
-    if (_busy || _picking || !_form.currentState!.validate()) return;
-    if (ref.read(authControllerProvider).user?.id != widget.user.id) {
+    if (_busy || !_form.currentState!.validate()) return;
+    final user = ref.read(authControllerProvider).user;
+    if (user == null || user.id != widget.user.id) {
       setState(
         () => _error = 'La cuenta activa cambió. Vuelve a abrir Ajustes.',
       );
@@ -84,30 +67,17 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     });
     final controller = ref.read(authControllerProvider.notifier);
     try {
-      if (_photo case final bytes? when _uploadedUrl == null) {
-        final result = await controller.uploadAvatar(
-          bytes: bytes,
-          fileName: _fileName!,
-        );
-        if (!mounted) return;
-        if (result.url == null) {
-          setState(
-            () => _error = 'No se pudo subir la foto. Inténtalo de nuevo.',
-          );
-          return;
-        }
-        _uploadedUrl = result.url;
-      }
-      if (ref.read(authControllerProvider).user?.id != widget.user.id) return;
       final saved = await controller.saveProfileSettings(
-        displayName: _name.text.trim(),
-        alias:
-            _alias.text.trim().isEmpty ||
-                _alias.text.trim() == widget.currentAlias
-            ? null
-            : normalizeProfileAlias(_alias.text),
-        heightCm: int.tryParse(_height.text.trim()),
-        avatarUrl: _uploadedUrl,
+        displayName: user.displayName,
+        alias: widget.section == ProfileEditSection.alias
+            ? normalizeProfileAlias(_alias.text)
+            : null,
+        fitnessLevel: widget.section == ProfileEditSection.fitnessLevel
+            ? _fitnessLevel
+            : null,
+        heightCm: widget.section == ProfileEditSection.height
+            ? BodyLimits.parseHeight(_height.text)
+            : null,
       );
       if (!mounted) return;
       if (saved) {
@@ -129,22 +99,15 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    final photoUrl = widget.user.photoUrl;
-    final name = widget.user.displayName.trim();
-    final ImageProvider? image = _photo != null
-        ? MemoryImage(_photo!)
-        : photoUrl == null || photoUrl.isEmpty
-        ? null
-        : NetworkImage(photoUrl);
     return Theme(
       data: ThemeData.light(useMaterial3: true),
       child: PopScope(
-        canPop: !_busy && !_picking,
+        canPop: !_busy,
         child: Scaffold(
           backgroundColor: AppColors.iceBackground,
           appBar: AppBar(
             backgroundColor: AppColors.iceBackground,
-            title: const Text('Editar perfil'),
+            title: Text(widget.section.title),
           ),
           body: SafeArea(
             child: Form(
@@ -154,79 +117,60 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                   Expanded(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.all(24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Center(
-                            child: Semantics(
-                              button: true,
-                              label: 'Cambiar foto de perfil',
-                              child: AvatarSelector(
-                                image: image,
-                                initials: name.isEmpty
-                                    ? 'R'
-                                    : name.characters.first.toUpperCase(),
-                                uploading: _busy && _photo != null,
-                                onTap: _pickPhoto,
-                                radius: 46,
+                      child: AppCard(
+                        showShadow: false,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (widget.section == ProfileEditSection.alias) ...[
+                              const Text(
+                                'Tu alias es público y aparece en el ranking de Liga.',
                               ),
-                            ),
-                          ),
-                          Center(
-                            child: TextButton(
-                              onPressed: _busy || _picking ? null : _pickPhoto,
-                              style: TextButton.styleFrom(
-                                foregroundColor: AppColors.carbon,
+                              const SizedBox(height: 12),
+                              _field(
+                                _alias,
+                                'Alias',
+                                maxLength: 30,
+                                validator: validateProfileAlias,
                               ),
-                              child: const Text('Cambiar foto'),
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          AppCard(
-                            showShadow: false,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _field(
-                                  _name,
-                                  'Nombre',
-                                  maxLength: 50,
-                                  validator: (value) =>
-                                      value == null || value.trim().isEmpty
-                                      ? 'Escribe tu nombre'
+                            ] else if (widget.section ==
+                                ProfileEditSection.fitnessLevel) ...[
+                              const Text(
+                                'Ajusta las metas de tu Rutina de hoy.',
+                              ),
+                              const SizedBox(height: 12),
+                              for (final level in FitnessLevel.values)
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  enabled: !_busy,
+                                  selected: level == _fitnessLevel,
+                                  selectedColor: AppColors.carbon,
+                                  title: Text(level.label),
+                                  subtitle: Text(level.description),
+                                  trailing: level == _fitnessLevel
+                                      ? const Icon(Icons.check_rounded)
                                       : null,
+                                  onTap: () =>
+                                      setState(() => _fitnessLevel = level),
                                 ),
-                                const SizedBox(height: 16),
-                                _field(
-                                  _alias,
-                                  'Alias',
-                                  maxLength: 30,
-                                  validator: (value) =>
-                                      (value ?? '').trim().isEmpty ||
-                                          value?.trim() == widget.currentAlias
-                                      ? null
-                                      : validateProfileAlias(value),
-                                ),
-                                const SizedBox(height: 16),
-                                _field(
-                                  _height,
-                                  'Estatura',
-                                  unit: 'cm',
-                                  keyboard: TextInputType.number,
-                                  validator: (value) {
-                                    if (value == null || value.trim().isEmpty) {
-                                      return null;
-                                    }
-                                    final height = int.tryParse(value.trim());
-                                    return height == null || height <= 0
-                                        ? 'Escribe una estatura válida'
-                                        : null;
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                            ] else ...[
+                              const Text(
+                                'Corrige tu estatura si la capturaste mal o agrega tu medida si falta.',
+                              ),
+                              const SizedBox(height: 12),
+                              _field(
+                                _height,
+                                'Estatura',
+                                unit: 'cm',
+                                keyboard: TextInputType.number,
+                                validator: (value) =>
+                                    BodyLimits.parseHeight(value ?? '') == null
+                                    ? BodyLimits.heightError
+                                    : null,
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -249,7 +193,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                             backgroundColor: AppColors.volt,
                             foregroundColor: AppColors.carbon,
                           ),
-                          onPressed: _busy || _picking ? null : _save,
+                          onPressed: _busy ? null : _save,
                           child: Text(_busy ? 'Guardando…' : 'Guardar cambios'),
                         ),
                       ],
@@ -276,6 +220,18 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     enabled: !_busy,
     keyboardType: keyboard,
     maxLength: maxLength,
+    buildCounter: maxLength == null
+        ? null
+        : (
+            context, {
+            required currentLength,
+            required isFocused,
+            required maxLength,
+          }) => Text(
+            '$currentLength/$maxLength',
+            semanticsLabel: '$currentLength de $maxLength caracteres',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
     validator: validator,
     decoration: InputDecoration(
       labelText: label,

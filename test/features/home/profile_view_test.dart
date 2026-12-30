@@ -1,20 +1,29 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:rivalfit/core/steps/daily_steps.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
 import 'package:rivalfit/features/auth/domain/repositories/auth_repository.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
+import 'package:rivalfit/features/home/presentation/pages/home_page.dart';
 import 'package:rivalfit/features/home/presentation/tabs/profile_view.dart';
+import 'package:rivalfit/features/league/domain/repositories/league_repository.dart';
+import 'package:rivalfit/features/league/presentation/controllers/league_providers.dart';
 import 'package:rivalfit/features/profile/presentation/profile_activity.dart';
 import 'package:rivalfit/features/profile/presentation/weight_history.dart';
 
 class _AuthRepository extends Mock implements AuthRepository {}
 
+class _LeagueRepository extends Mock implements LeagueRepository {}
+
 void main() {
   test(
-    'calories use the weight on record for each day and omit future days',
+    'days before the first weight use it and future days are omitted',
     () {
       final now = DateTime(2026, 12, 2);
       final summary = summarizeProfileActivity(
@@ -23,7 +32,7 @@ void main() {
         [(day: DateTime(2026, 12, 1), kg: 70)],
         now,
       );
-      expect(summary.days[0], isNull);
+      expect(summary.days[0]?.walking, closeTo(140, .01));
       expect(summary.days[1]?.walking, closeTo(140, .01));
       expect(summary.days[3], isNull);
       expect(summary.average, 140);
@@ -35,7 +44,31 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(320, 710));
       addTearDown(() => tester.binding.setSurfaceSize(null));
+      const stepsChannel = MethodChannel('rivalfit/daily_steps');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        stepsChannel,
+        (_) async => {'status': 'unsupported'},
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(stepsChannel, null));
       final repo = _AuthRepository();
+      final leagueRepo = _LeagueRepository();
+      when(leagueRepo.getMyLeague)
+          .thenAnswer((_) async => (league: null, error: null));
+      final today = DateUtils.dateOnly(DateTime.now());
+      final previousMonth = DateTime(today.year, today.month - 1);
+      final hasEarlierSteps = StateProvider<bool>((_) => true);
+      final historyReady = Completer<void>();
+      var historyLoads = 0;
+      var stepsLoads = 0;
+      double? savedWeight;
+      final history = StateProvider<List<WeightEntry>>(
+        (_) => [
+          (day: today, kg: 70.0),
+          (day: DateTime(previousMonth.year, previousMonth.month, 3), kg: 70.0),
+          (day: previousMonth, kg: 70.8),
+        ],
+      );
       when(() => repo.currentUserSnapshot).thenReturn(
         User(
           id: 'profile-user',
@@ -43,6 +76,7 @@ void main() {
           alias: 'alias_largo_para_probar_ajuste',
           email: 'rival@example.com',
           authProvider: AuthProviderType.email,
+          weightKg: 72,
           createdAt: DateTime.utc(2026),
         ),
       );
@@ -52,27 +86,190 @@ void main() {
         ProviderScope(
           overrides: [
             authControllerProvider.overrideWith((_) => AuthController(repo)),
+            leagueRepositoryProvider.overrideWithValue(leagueRepo),
             savedTrainingSessionsProvider.overrideWith((_) => Stream.value([])),
-            profileStepsProvider.overrideWith((_) async => {}),
-            weightHistoryProvider.overrideWith(
-              (_) async => [
-                (day: DateTime(2026, 12, 1), kg: 70.0),
-                (day: DateTime(2026, 11, 29), kg: 70.8),
-              ],
-            ),
+            profileStepsProvider.overrideWith((ref, period) async {
+              stepsLoads++;
+              final current = today.toIso8601String().split('T').first;
+              final historical = previousMonth
+                  .toIso8601String()
+                  .split('T')
+                  .first;
+              return (
+                status: 'ready',
+                days: {
+                  current: 6000,
+                  if (ref.watch(hasEarlierSteps)) historical: 1000,
+                },
+              );
+            }),
+            weightHistoryProvider.overrideWith((ref) async {
+              final entries = ref.watch(history);
+              historyLoads++;
+              await historyReady.future;
+              return entries;
+            }),
+            saveWeightEntryProvider.overrideWithValue((userId, kg) async {
+              expect(userId, 'profile-user');
+              savedWeight = kg;
+              return (day: today, kg: kg);
+            }),
           ],
-          child: const MaterialApp(home: Scaffold(body: ProfileView())),
+          child: MaterialApp(
+            theme: ThemeData(
+              filledButtonTheme: FilledButtonThemeData(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 52),
+                ),
+              ),
+            ),
+            home: const HomePage(),
+          ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Esta semana'), findsOneWidget);
+      expect(find.byType(ProfileView), findsNothing);
+      final profileTab = find.widgetWithText(NavigationDestination, 'Perfil');
+      await tester.tap(profileTab);
+      await tester.pumpAndSettle();
+      expect(find.text('72,0 kg'), findsNothing);
+      expect(find.text('– kg'), findsOneWidget);
+      expect(find.text('Cargando historial…'), findsOneWidget);
+      await tester.tap(find.text('Añadir registro'));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      expect(tester.widget<TextField>(field).controller?.text, isEmpty);
+      expect(find.textContaining('72,0 kg'), findsNothing);
+      await tester.tap(find.byTooltip('Cerrar'));
+      historyReady.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('140 kcal'), findsOneWidget);
+      final navigationTop = tester.getTopLeft(find.byType(NavigationBar)).dy;
+      expect(
+        tester
+            .getBottomRight(
+              find.widgetWithText(FilledButton, 'Añadir registro'),
+            )
+            .dy,
+        lessThan(navigationTop),
+      );
+      expect(
+        tester
+            .getBottomRight(find.bySemanticsLabel(RegExp(r'^Peso por fecha\.')))
+            .dy,
+        lessThan(navigationTop),
+      );
+      await tester.tap(find.byTooltip('Cambiar periodo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Mes anterior'));
+      await tester.pumpAndSettle();
+      expect(find.text('24 kcal'), findsOneWidget);
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Entrenar'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileView), findsNothing);
+      final loadsBeforeReturning = stepsLoads;
+      await tester.tap(profileTab);
+      await tester.pumpAndSettle();
+      expect(stepsLoads, greaterThan(loadsBeforeReturning));
+      expect(find.text('24 kcal'), findsOneWidget);
       expect(find.text('70,0 kg'), findsOneWidget);
-      expect(find.text('-0,8 kg'), findsOneWidget);
+      expect(find.textContaining('-0,8 kg'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(r'Peso por fecha\. .*70,8 kg.*70,0 kg')),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ProfileView)),
+      );
+      await tester.tap(find.byTooltip('Mes siguiente'));
+      container.read(history.notifier).state = [(day: today, kg: 70)];
+      await tester.pumpAndSettle();
+      // Entrenar already shows more steps today than the period query.
+      expect(find.text('140 kcal'), findsOneWidget);
+      container.read(todayStepsProvider.notifier).state = (
+        day: today,
+        steps: 12000,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('280 kcal'), findsOneWidget);
+      container.read(todayStepsProvider.notifier).state = null;
+      await tester.pumpAndSettle();
+      expect(find.textContaining('-0,8 kg'), findsNothing);
+      expect(
+        find.text('Registra tu peso otro día para ver el cambio.'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp(r'Peso por fecha\. .*70,0 kg$')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Añadir registro'));
+      await tester.pumpAndSettle();
+      expect(find.text('Registrar peso'), findsOneWidget);
+      expect(
+        find.textContaining(RegExp(r'^Hoy · \d+ [a-z]{3} \d{4}$')),
+        findsOneWidget,
+      );
+      expect(find.text('Registrado hoy · 70,0 kg'), findsOneWidget);
+      expect(
+        find.text('Al guardar, actualizas el peso de hoy.'),
+        findsOneWidget,
+      );
+      expect(tester.widget<TextField>(field).controller?.text, isEmpty);
+      expect(
+        (tester.widget<TextField>(field).decoration?.focusedBorder
+                as OutlineInputBorder)
+            .borderSide
+            .color,
+        Theme.of(tester.element(field)).colorScheme.primary,
+      );
+      await tester.tap(find.byTooltip('Cerrar'));
+      await tester.pumpAndSettle();
+
+      container.read(history.notifier).state = [];
+      await tester.pumpAndSettle();
+      expect(find.text('72,0 kg'), findsNothing);
+      expect(find.text('– kg'), findsOneWidget);
+      expect(find.text('Sin registros en este periodo.'), findsOneWidget);
+      container.read(hasEarlierSteps.notifier).state = false;
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Cambiar periodo'), findsNothing);
+      expect(find.byTooltip('Mes anterior'), findsNothing);
+      expect(find.textContaining('Este mes'), findsOneWidget);
+      expect(find.byTooltip('Cambiar foto de perfil'), findsOneWidget);
+      expect(find.byTooltip('Editar perfil'), findsNothing);
+      expect(find.text('Rival'), findsOneWidget);
+      container.read(history.notifier).state = [(day: today, kg: 70)];
+      await tester.pumpAndSettle();
+      final loadsBeforeSaving = historyLoads;
+      await tester.tap(find.text('Añadir registro'));
+      await tester.pumpAndSettle();
+      await tester.enterText(field, '29');
+      await tester.tap(find.text('Guardar peso'));
+      await tester.pumpAndSettle();
+      expect(find.text('Escribe un peso entre 30 y 300 kg.'), findsOneWidget);
+      expect(savedWeight, isNull);
+      await tester.enterText(field, '70,6');
+      await tester.tap(find.text('Guardar peso'));
+      await tester.pumpAndSettle();
+      expect(savedWeight, 70.6);
+      expect(historyLoads, loadsBeforeSaving);
+      expect(find.text('70,6 kg'), findsOneWidget);
+      expect(find.text('70,0 kg'), findsNothing);
       await tester.tap(find.byTooltip('Ajustes de cuenta'));
       await tester.pumpAndSettle();
       expect(find.text('Cerrar sesión'), findsOneWidget);
       expect(find.text('Eliminar cuenta'), findsOneWidget);
+      await tester.tap(find.text('Alias de Liga'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cambiar alias de Liga'), findsOneWidget);
+      expect(
+        find.text('Tu alias es público y aparece en el ranking de Liga.'),
+        findsOneWidget,
+      );
     },
   );
 }

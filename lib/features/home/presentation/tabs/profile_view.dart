@@ -1,21 +1,25 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/core/steps/daily_steps.dart';
+import 'package:rivalfit/core/widgets/sheet_keyboard_inset.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
-import 'package:rivalfit/features/profile/presentation/pages/edit_profile_page.dart';
+import 'package:rivalfit/features/profile/domain/body_limits.dart';
 import 'package:rivalfit/features/profile/presentation/profile_activity.dart';
 import 'package:rivalfit/features/profile/presentation/profile_alias.dart';
 import 'package:rivalfit/features/profile/presentation/weight_history.dart';
+import 'package:rivalfit/features/profile/presentation/widgets/profile_photo_button.dart';
 
 import '../training_progress.dart';
 import 'settings_view.dart';
 
-const _secondary = Color(0xFFBDBDBD);
-const _card = Color(0xFF1C1C1E);
-const _chartLime = Color(0xFFB8F200);
+const _chartLime = Color(0xFF8ABE00);
+const _chartInk = Color(0xFF4E6F00);
+const _walkingInk = Color(0xFF334232);
 
 class ProfileView extends ConsumerStatefulWidget {
   const ProfileView({super.key});
@@ -26,6 +30,26 @@ class ProfileView extends ConsumerStatefulWidget {
 
 class _ProfileViewState extends ConsumerState<ProfileView>
     with WidgetsBindingObserver {
+  bool _byMonth = false;
+  int _offset = 0;
+  bool? _visible;
+  final _savedWeights = <DateTime, WeightEntry>{};
+
+  ProfilePeriod _period(DateTime now) {
+    if (_byMonth) {
+      final start = DateTime(now.year, now.month - _offset);
+      return (start: start, days: DateTime(start.year, start.month + 1, 0).day);
+    }
+    return (
+      start: DateTime(
+        now.year,
+        now.month,
+        now.day - now.weekday + 1 - _offset * 7,
+      ),
+      days: 7,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -40,191 +64,219 @@ class _ProfileViewState extends ConsumerState<ProfileView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      ref.invalidate(profileStepsProvider);
+    // A hidden tab reads the steps again when it is opened.
+    if (state == AppLifecycleState.resumed && _visible == true) _refreshSteps();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    final reopened = visible && _visible == false;
+    _visible = visible;
+    if (reopened) {
+      // Providers cannot be changed while the tree is being built.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refreshSteps();
+      });
     }
+  }
+
+  void _refreshSteps() {
+    // Rebuild too: the day may have changed while the app was away.
+    setState(() {});
+    ref.invalidate(profileStepsProvider(_period(DateTime.now())));
   }
 
   @override
   Widget build(BuildContext context) {
-    final user = ref.watch(authControllerProvider).user;
-    if (user == null) return const SizedBox.shrink();
+    final user = ref.watch(
+      authControllerProvider.select((state) => state.user),
+    );
+    if (user == null) {
+      return const Center(child: Text('Cargando perfil…'));
+    }
     final alias =
         user.alias ??
         ref.watch(publicProfileAliasProvider(user.id)).valueOrNull;
     final name = user.displayName.trim();
-    final photo = user.photoUrl;
     final rank = ref.watch(trainingProgressProvider).valueOrNull;
     final sessions = ref.watch(savedTrainingSessionsProvider);
     final weights = ref.watch(weightHistoryProvider);
-    final steps = ref.watch(profileStepsProvider);
+    final fetchedWeights = weights.valueOrNull ?? const <WeightEntry>[];
+    final history = _savedWeights.isEmpty
+        ? fetchedWeights
+        : ([
+            ..._savedWeights.values,
+            ...fetchedWeights.where(
+              (entry) => !_savedWeights.containsKey(entry.day),
+            ),
+          ]..sort((a, b) => b.day.compareTo(a.day)));
+    final now = DateTime.now();
+    final period = _period(now);
+    final steps = ref.watch(profileStepsProvider(period));
+    ref.listen(profileStepsProvider(period), (_, next) {
+      if (!next.isLoading && next.valueOrNull?.status == 'permission') {
+        ref.read(todayStepsProvider.notifier).state = null;
+      }
+    });
+    // Live steps should not rebuild this tab while it is hidden.
+    final todaySteps = _visible == true
+        ? ref.watch(todayStepsProvider)
+        : ref.read(todayStepsProvider);
+    final currentWeek = DateTime(
+      now.year,
+      now.month,
+      now.day - now.weekday + 1,
+    );
+    final stepStatus = steps.valueOrNull?.status;
+    final recentSteps = stepStatus == 'ready' || stepStatus == 'partial'
+        ? ref
+              .watch(
+                profileStepsProvider((
+                  start: DateUtils.addDaysToDate(currentWeek, -30),
+                  days: 30,
+                )),
+              )
+              .valueOrNull
+        : null;
+    final firstRecord = firstProfileRecord(
+      sessions.valueOrNull ?? const [],
+      history,
+      [...?steps.valueOrNull?.days.keys, ...?recentSteps?.days.keys],
+    );
+    final currentMonth = DateTime(now.year, now.month);
+    final hasHistory =
+        firstRecord?.isBefore(currentWeek) == true ||
+        firstRecord?.isBefore(currentMonth) == true;
     final activity = summarizeProfileActivity(
       sessions.valueOrNull ?? const [],
-      steps.valueOrNull ?? const {},
-      weights.valueOrNull ?? const [],
-      DateTime.now(),
+      withTodaySteps(
+        steps.valueOrNull?.days ?? const {},
+        steps.valueOrNull?.status == 'permission' ? null : todaySteps,
+        now,
+      ),
+      history,
+      now,
+      period: period,
     );
     return SafeArea(
       bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
-        children: [
-          Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          final reserved = constraints.maxWidth < 360 ? 650 : 580;
+          final room = constraints.maxHeight / math.max(1.0, textScale);
+          final plotHeight = (48 + math.max(0.0, (room - reserved) / 2))
+              .clamp(48.0, 148.0)
+              .toDouble();
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
             children: [
-              const Expanded(
-                child: Text(
-                  'Perfil',
-                  style: TextStyle(
+              Row(
+                children: [
+                  ProfilePhotoButton(user: user),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name.isEmpty ? 'Mi cuenta' : name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.carbon,
+                            fontSize: 19,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        Text(
+                          alias == null || alias.isEmpty ? ' ' : '@$alias',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _muted,
+                        ),
+                        Text(
+                          rank == null
+                              ? ' '
+                              : '${rank.rank} · Nv. ${rank.level}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _muted,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
                     color: AppColors.carbon,
-                    fontSize: 30,
-                    fontWeight: FontWeight.w900,
+                    tooltip: 'Ajustes de cuenta',
+                    icon: const Icon(Icons.settings_outlined),
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(builder: (_) => const SettingsView()),
+                    ),
                   ),
-                ),
+                ],
               ),
-              IconButton(
-                color: AppColors.carbon,
-                tooltip: 'Ajustes de cuenta',
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: () => showModalBottomSheet<void>(
-                  context: context,
-                  backgroundColor: Colors.white,
-                  showDragHandle: true,
-                  builder: (_) => const SettingsView(),
-                ),
+              const SizedBox(height: 6),
+              _PeriodPicker(
+                period: period,
+                byMonth: _byMonth,
+                hasHistory: hasHistory || _offset > 0,
+                onModeChanged: (byMonth) => setState(() {
+                  _byMonth = byMonth;
+                  _offset = 0;
+                }),
+                onPrevious: firstRecord?.isBefore(period.start) == true
+                    ? () => setState(() => _offset++)
+                    : null,
+                onNext: _offset == 0 ? null : () => setState(() => _offset--),
+              ),
+              const SizedBox(height: 5),
+              _ActivityCard(
+                activity: activity,
+                now: now,
+                plotHeight: plotHeight,
+                period: period,
+                byMonth: _byMonth,
+                sessionsAvailable: sessions.hasValue,
+                onRetrySessions: sessions.hasError
+                    ? () => ref.invalidate(savedTrainingSessionsProvider)
+                    : null,
+                loading:
+                    (steps.isLoading && !steps.hasValue) ||
+                    (weights.isLoading &&
+                        !weights.hasValue &&
+                        history.isEmpty) ||
+                    (sessions.isLoading && !sessions.hasValue),
+                hasWeight: history.isNotEmpty,
+                historyFailed: weights.hasError && history.isEmpty,
+                stepsStatus: steps.hasError
+                    ? 'error'
+                    : steps.valueOrNull?.status,
+              ),
+              const SizedBox(height: 7),
+              _WeightCard(
+                history: history,
+                loading: weights.isLoading,
+                failed: weights.hasError,
+                plotHeight: plotHeight,
+                userId: user.id,
+                period: period,
+                onRecordSaved: (entry) => setState(() {
+                  _savedWeights[entry.day] = entry;
+                  _offset = 0;
+                }),
               ),
             ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 26,
-                backgroundColor: _chartLime,
-                child: CircleAvatar(
-                  radius: 24,
-                  backgroundColor: _card,
-                  foregroundImage: photo == null || photo.isEmpty
-                      ? null
-                      : NetworkImage(photo),
-                  onForegroundImageError: photo == null || photo.isEmpty
-                      ? null
-                      : (_, _) {},
-                  child: Text(
-                    name.isEmpty ? 'R' : name.characters.first.toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      alias == null || alias.isEmpty
-                          ? (name.isEmpty ? 'Mi cuenta' : name)
-                          : '@$alias',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.carbon,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    if (rank != null)
-                      Text(
-                        '${rank.rank} · Nv. ${rank.level}',
-                        style: const TextStyle(color: AppColors.grayMain),
-                      ),
-                  ],
-                ),
-              ),
-              IconButton.outlined(
-                tooltip: 'Editar perfil',
-                color: AppColors.carbon,
-                icon: const Icon(Icons.edit_outlined, size: 21),
-                onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        EditProfilePage(user: user, currentAlias: alias),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          _Panel(
-            color: Colors.white,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Esta semana', style: _titleLight),
-                const SizedBox(height: 9),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _Metric(
-                        value: sessions.valueOrNull == null
-                            ? '—'
-                            : '${activity.reps}',
-                        label: 'Reps validadas',
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 41,
-                      color: AppColors.subtleBorder,
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: _Metric(
-                        value: sessions.valueOrNull == null
-                            ? '—'
-                            : activity.duration.inMinutes == 0 &&
-                                  activity.duration.inSeconds > 0
-                            ? '${activity.duration.inSeconds} s'
-                            : '${activity.duration.inMinutes} min',
-                        label: 'Tiempo entrenado',
-                      ),
-                    ),
-                  ],
-                ),
-                if (sessions.hasError)
-                  TextButton(
-                    onPressed: () =>
-                        ref.invalidate(savedTrainingSessionsProvider),
-                    child: const Text(
-                      'Reintentar actividad',
-                      style: TextStyle(color: AppColors.carbon),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          _ActivityCard(
-            activity: activity,
-            loading: steps.isLoading || weights.isLoading || sessions.isLoading,
-            hasWeight: weights.valueOrNull?.isNotEmpty == true,
-          ),
-          const SizedBox(height: 12),
-          _WeightCard(entries: weights, userId: user.id),
-        ],
+          );
+        },
       ),
     );
   }
 }
 
-const _titleDark = TextStyle(
-  color: Colors.white,
-  fontSize: 18,
-  fontWeight: FontWeight.w800,
-);
 const _titleLight = TextStyle(
   color: AppColors.carbon,
   fontSize: 18,
@@ -236,90 +288,214 @@ const _number = TextStyle(
   fontWeight: FontWeight.w900,
   letterSpacing: -.6,
 );
-const _muted = TextStyle(color: _secondary, fontSize: 13);
+const _muted = TextStyle(color: AppColors.grayMain, fontSize: 13);
+
+class _PeriodPicker extends StatelessWidget {
+  const _PeriodPicker({
+    required this.period,
+    required this.byMonth,
+    required this.hasHistory,
+    required this.onModeChanged,
+    required this.onPrevious,
+    required this.onNext,
+  });
+
+  final ProfilePeriod period;
+  final bool byMonth;
+  final bool hasHistory;
+  final ValueChanged<bool> onModeChanged;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final end = DateUtils.addDaysToDate(period.start, period.days - 1);
+    final dates = byMonth
+        ? '${_month(period.start)} ${period.start.year}'
+        : '${_date(period.start)} - ${_date(end)}';
+    if (!hasHistory) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: Text(
+          '${byMonth ? 'Este mes' : 'Esta semana'} · $dates',
+          style: _muted,
+        ),
+      );
+    }
+    return Row(
+      children: [
+        PopupMenuButton<bool>(
+          tooltip: 'Cambiar periodo',
+          color: Colors.white,
+          initialValue: byMonth,
+          onSelected: onModeChanged,
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: false,
+              child: Text('Semana', style: _titleLight),
+            ),
+            PopupMenuItem(value: true, child: Text('Mes', style: _titleLight)),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  byMonth ? 'Mes' : 'Semana',
+                  style: _titleLight.copyWith(fontSize: 14),
+                ),
+                const Icon(Icons.arrow_drop_down, color: AppColors.carbon),
+              ],
+            ),
+          ),
+        ),
+        const Spacer(),
+        if (onPrevious != null)
+          IconButton(
+            tooltip: byMonth ? 'Mes anterior' : 'Semana anterior',
+            color: AppColors.carbon,
+            onPressed: onPrevious,
+            icon: const Icon(Icons.chevron_left_rounded),
+          ),
+        Flexible(
+          flex: 6,
+          child: Text(
+            dates,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: AppColors.carbon,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        if (onNext != null)
+          IconButton(
+            tooltip: byMonth ? 'Mes siguiente' : 'Semana siguiente',
+            color: AppColors.carbon,
+            onPressed: onNext,
+            icon: const Icon(Icons.chevron_right_rounded),
+          ),
+      ],
+    );
+  }
+}
 
 class _Panel extends StatelessWidget {
-  const _Panel({this.color = _card, required this.child});
+  const _Panel({required this.child});
   final Widget child;
-  final Color color;
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(14),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(
-      color: color,
+      color: Colors.white,
       borderRadius: BorderRadius.circular(16),
-      border: color == Colors.white
-          ? Border.all(color: AppColors.subtleBorder)
-          : null,
+      border: Border.all(color: AppColors.subtleBorder),
     ),
     child: child,
-  );
-}
-
-class _Metric extends StatelessWidget {
-  const _Metric({required this.value, required this.label});
-  final String value, label;
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(value, style: _number.copyWith(color: AppColors.carbon)),
-      Text(
-        label,
-        style: const TextStyle(color: AppColors.grayMain, fontSize: 13),
-      ),
-    ],
   );
 }
 
 class _ActivityCard extends StatelessWidget {
   const _ActivityCard({
     required this.activity,
+    required this.now,
+    required this.plotHeight,
+    required this.period,
+    required this.byMonth,
+    required this.sessionsAvailable,
+    required this.onRetrySessions,
     required this.loading,
     required this.hasWeight,
+    required this.historyFailed,
+    required this.stepsStatus,
   });
   final ProfileActivity activity;
-  final bool loading, hasWeight;
+  final DateTime now;
+  final double plotHeight;
+  final ProfilePeriod period;
+  final bool byMonth;
+  final bool sessionsAvailable;
+  final VoidCallback? onRetrySessions;
+  final bool loading, hasWeight, historyFailed;
+  final String? stepsStatus;
 
   @override
   Widget build(BuildContext context) {
     final average = activity.average;
+    final observed = activity.days.whereType<ActivityDay>().length;
+    final detail = switch (stepsStatus) {
+      'partial' => 'Health Connect devolvió pasos parciales.',
+      _ when average != null =>
+        observed == 1
+            ? '$average kcal/día · 1 día'
+            : '$average kcal/día · $observed días',
+      _ when loading => 'Cargando actividad…',
+      _ when historyFailed => 'No se pudo consultar tu historial de peso.',
+      _ when !hasWeight => 'Registra tu peso para estimar calorías.',
+      'permission' => 'Conecta tus pasos en Entrenar o registra actividad.',
+      'error' => 'Por ahora no se pudieron consultar tus pasos.',
+      _ => 'Sin actividad registrada en este periodo.',
+    };
+    final duration = activity.duration;
+    final time = duration.inMinutes == 0 && duration.inSeconds > 0
+        ? '${duration.inSeconds} s'
+        : '${duration.inMinutes} min';
     return _Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Actividad diaria', style: _titleDark),
+          Row(
+            children: [
+              const Expanded(
+                child: Text('Calorías estimadas', style: _titleLight),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    activity.calories == null
+                        ? '– kcal'
+                        : '${activity.calories} kcal',
+                    style: _number.copyWith(
+                      color: AppColors.carbon,
+                      fontSize: 23,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Text(detail, style: _muted),
+          if (sessionsAvailable)
+            Text('${activity.reps} reps · $time', style: _muted)
+          else if (onRetrySessions != null)
+            TextButton(
+              onPressed: onRetrySessions,
+              child: const Text('Reintentar actividad'),
+            ),
+          const SizedBox(height: 4),
+          const Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              _Legend('Ejercicio', _chartLime),
+              _Legend('Caminata', _walkingInk),
+            ],
+          ),
           const SizedBox(height: 5),
-          if (average == null)
-            Text(
-              loading
-                  ? 'Cargando actividad…'
-                  : hasWeight
-                  ? 'El promedio se mostrará con tus entrenamientos o pasos registrados.'
-                  : 'Registra tu peso para estimar las calorías de tu actividad.',
-              style: _muted,
-            )
-          else ...[
-            Text(
-              '$average kcal/día',
-              style: _number.copyWith(color: _chartLime),
-            ),
-            const Text('Promedio diario estimado', style: _muted),
-            const SizedBox(height: 10),
-            const Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              children: [
-                _Legend('Entrenamiento', _chartLime),
-                _Legend('Caminata', Color(0xFF58585A)),
-              ],
-            ),
-          ],
-          const SizedBox(height: 10),
           Semantics(
-            label: 'Calorías estimadas por día de lunes a domingo',
-            child: _ActivityBars(days: activity.days),
+            label: 'Calorías estimadas en el periodo seleccionado',
+            child: _ActivityBars(
+              days: activity.days,
+              period: period,
+              byMonth: byMonth,
+              now: now,
+              height: plotHeight,
+            ),
           ),
         ],
       ),
@@ -331,27 +507,52 @@ class _Legend extends StatelessWidget {
   const _Legend(this.label, this.color);
   final String label;
   final Color color;
+
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
       CircleAvatar(radius: 4, backgroundColor: color),
       const SizedBox(width: 5),
-      Text(label, style: _muted),
+      Text(label, style: _muted.copyWith(fontSize: 12)),
     ],
   );
 }
 
 class _ActivityBars extends StatelessWidget {
-  const _ActivityBars({required this.days});
+  const _ActivityBars({
+    required this.days,
+    required this.period,
+    required this.byMonth,
+    required this.now,
+    required this.height,
+  });
+
   final List<ActivityDay?> days;
+  final ProfilePeriod period;
+  final bool byMonth;
+  final DateTime now;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
-    final maxValue = days.whereType<ActivityDay>().fold(
-      1.0,
+    final bucketSize = byMonth ? 7 : 1;
+    final groups = [
+      for (var i = 0; i < days.length; i += bucketSize)
+        days.skip(i).take(bucketSize).whereType<ActivityDay>().toList(),
+    ];
+    final bars = groups.map<ActivityDay?>((group) {
+      if (group.isEmpty) return null;
+      return (
+        training: group.fold(0.0, (sum, day) => sum + day.training),
+        walking: group.fold(0.0, (sum, day) => sum + day.walking),
+      );
+    }).toList();
+    final peak = bars.whereType<ActivityDay>().fold(
+      0.0,
       (peak, day) => math.max(peak, day.training + day.walking),
     );
+    final top = math.max(50, (peak / 50).ceil() * 50);
     const labels = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
     const names = [
       'Lunes',
@@ -363,179 +564,396 @@ class _ActivityBars extends StatelessWidget {
       'Domingo',
     ];
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (var index = 0; index < 7; index++)
-          Expanded(
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 62,
-                  width: double.infinity,
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: Semantics(
-                      label: days[index] == null
-                          ? '${names[index]}, sin datos'
-                          : '${names[index]}, ${(days[index]!.training + days[index]!.walking).round()} kilocalorías estimadas',
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: SizedBox(
-                          width: 28,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (days[index] case final day?) ...[
-                                Container(
-                                  height: day.training / maxValue * 62,
-                                  color: _chartLime,
-                                ),
-                                Container(
-                                  height: day.walking / maxValue * 62,
-                                  color: const Color(0xFF58585A),
-                                ),
-                              ] else
-                                const ColoredBox(
-                                  color: Color(0xFF515153),
-                                  child: SizedBox(height: 3, width: 12),
-                                ),
-                            ],
-                          ),
-                        ),
+        _ChartScale(height: height, labels: ['$top', '${top ~/ 2}', '0']),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Stack(
+            children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: height,
+                child: const CustomPaint(painter: _ChartGrid()),
+              ),
+              Row(
+                children: [
+                  for (var index = 0; index < bars.length; index++)
+                    Expanded(
+                      child: _DayColumn(
+                        day: bars[index],
+                        dayLabel: byMonth
+                            ? '${index * bucketSize + 1}–${math.min((index + 1) * bucketSize, period.days)}'
+                            : labels[index],
+                        dayName: byMonth
+                            ? 'Días ${index * bucketSize + 1} a ${math.min((index + 1) * bucketSize, period.days)}'
+                            : names[index],
+                        isToday:
+                            !byMonth &&
+                            DateUtils.isSameDay(
+                              DateUtils.addDaysToDate(period.start, index),
+                              now,
+                            ),
+                        isFuture: DateUtils.addDaysToDate(
+                          period.start,
+                          index * bucketSize,
+                        ).isAfter(now),
+                        scale: height / top,
+                        height: height,
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                ExcludeSemantics(child: Text(labels[index], style: _muted)),
-              ],
-            ),
+                ],
+              ),
+            ],
           ),
+        ),
       ],
     );
   }
 }
 
+class _DayColumn extends StatelessWidget {
+  const _DayColumn({
+    required this.day,
+    required this.dayLabel,
+    required this.dayName,
+    required this.isToday,
+    required this.isFuture,
+    required this.scale,
+    required this.height,
+  });
+
+  final ActivityDay? day;
+  final String dayLabel, dayName;
+  final bool isToday, isFuture;
+  final double scale, height;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = day;
+    final total = value == null ? null : value.training + value.walking;
+    return Semantics(
+      label: isFuture
+          ? '$dayName, día pendiente'
+          : total == null
+          ? '$dayName, sin datos'
+          : '$dayName, ${total.round()} kilocalorías estimadas',
+      child: ExcludeSemantics(
+        child: Column(
+          children: [
+            SizedBox(
+              height: height,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: FractionallySizedBox(
+                  widthFactor: .62,
+                  child: value != null && total! > 0
+                      ? ClipRRect(
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(5),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(
+                                height: value.training * scale,
+                                child: const ColoredBox(color: _chartLime),
+                              ),
+                              SizedBox(
+                                height: value.walking * scale,
+                                child: const ColoredBox(color: _walkingInk),
+                              ),
+                            ],
+                          ),
+                        )
+                      : SizedBox(
+                          height: isFuture ? 0 : 3,
+                          child: ColoredBox(
+                            color: total == 0
+                                ? AppColors.grayMain
+                                : AppColors.subtleBorder,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 5),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: isToday ? const Color(0xFFEAF6CE) : Colors.transparent,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(
+                  dayLabel,
+                  maxLines: 1,
+                  style: _muted.copyWith(fontSize: 11),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChartScale extends StatelessWidget {
+  const _ChartScale({required this.height, required this.labels});
+
+  final double height;
+  final List<String> labels;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      height: height,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          for (final label in labels)
+            Text(label, style: _muted.copyWith(fontSize: 10)),
+        ],
+      ),
+    ),
+  );
+}
+
+class _ChartGrid extends CustomPainter {
+  const _ChartGrid();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final brush = Paint()..color = AppColors.subtleBorder;
+    for (var index = 0; index < 3; index++) {
+      final y = (size.height - 1) * index / 2 + .5;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), brush);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ChartGrid oldDelegate) => false;
+}
+
 class _WeightCard extends ConsumerWidget {
-  const _WeightCard({required this.entries, required this.userId});
-  final AsyncValue<List<WeightEntry>> entries;
+  const _WeightCard({
+    required this.history,
+    required this.loading,
+    required this.failed,
+    required this.plotHeight,
+    required this.userId,
+    required this.period,
+    required this.onRecordSaved,
+  });
+  final List<WeightEntry> history;
+  final bool loading;
+  final bool failed;
+  final double plotHeight;
   final String userId;
+  final ProfilePeriod period;
+  final ValueChanged<WeightEntry> onRecordSaved;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final history = entries.valueOrNull ?? const <WeightEntry>[];
-    final latest = history.firstOrNull;
-    final points = history.take(7).toList().reversed.toList();
-    final difference = history.length < 2
+    final current = history.firstOrNull;
+    final end = DateUtils.addDaysToDate(period.start, period.days);
+    final selected = history
+        .where(
+          (entry) =>
+              !entry.day.isBefore(period.start) && entry.day.isBefore(end),
+        )
+        .toList();
+    final latest = selected.firstOrNull;
+    final weight = latest?.kg;
+    final points = selected.reversed.toList();
+    final difference = selected.length < 2
         ? null
-        : history[0].kg - history[1].kg;
+        : selected[0].kg - selected[1].kg;
+    final detail = switch (latest) {
+      null when loading => 'Cargando historial…',
+      null when failed => 'No se pudo cargar el historial.',
+      null => 'Sin registros en este periodo.',
+      _ =>
+        '${_date(latest.day)}${difference == null ? '' : ' · ${difference > 0 ? '+' : ''}${_kg(difference)} kg'}',
+    };
     return _Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
             children: [
-              const Text('Evolución de peso', style: _titleDark),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: _chartLime,
-                  foregroundColor: _card,
-                  visualDensity: VisualDensity.compact,
-                  minimumSize: const Size(0, 40),
+              Expanded(
+                flex: 5,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Evolución de peso',
+                      style: _titleLight.copyWith(fontSize: 16),
+                    ),
+                    Text(
+                      weight == null ? '– kg' : '${_kg(weight)} kg',
+                      style: _number.copyWith(
+                        color: AppColors.carbon,
+                        fontSize: 23,
+                      ),
+                    ),
+                    Text(detail, style: _muted),
+                  ],
                 ),
-                onPressed: entries.hasValue
-                    ? () async {
-                        final saved = await showDialog<bool>(
-                          context: context,
-                          barrierDismissible: false,
-                          builder: (_) => _RecordWeightDialog(userId: userId),
-                        );
-                        if (saved == true && context.mounted) {
-                          ref.invalidate(weightHistoryProvider);
-                        }
-                      }
-                    : null,
-                child: const Text('+ Registrar'),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                flex: 4,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    backgroundColor: AppColors.volt,
+                    foregroundColor: AppColors.carbon,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    textStyle: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  onPressed: () => _record(context, ref, current),
+                  child: const Text(
+                    'Añadir registro',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
               ),
             ],
           ),
-          if (latest != null) ...[
-            Wrap(
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  '${_kg(latest.kg)} kg',
-                  style: _number.copyWith(color: Colors.white),
-                ),
-                if (difference != null)
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF3C3C3E),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      child: Text(
-                        '${difference > 0 ? '+' : ''}${_kg(difference)} kg',
-                        style: _muted,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            Text('Último registro · ${_date(latest.day)}', style: _muted),
-            if (points.length > 1) ...[
-              const SizedBox(height: 14),
-              Semantics(
-                label: points
-                    .map((entry) => '${_date(entry.day)}: ${_kg(entry.kg)} kg')
-                    .join(', '),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 72,
-                  child: CustomPaint(painter: _WeightLine(points)),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(_date(points.first.day), style: _muted),
-                  if (points.length > 3)
-                    Text(_date(points[points.length ~/ 2].day), style: _muted),
-                  Text(_date(points.last.day), style: _muted),
-                ],
-              ),
-            ],
-          ] else if (entries.hasError)
+          const SizedBox(height: 5),
+          _WeightChart(points: points, height: plotHeight),
+          if (failed)
             TextButton(
               onPressed: () => ref.invalidate(weightHistoryProvider),
               child: const Text(
-                'Reintentar historial',
-                style: TextStyle(color: _chartLime),
+                'Volver a cargar el historial',
+                style: TextStyle(color: _chartInk),
               ),
             )
-          else
-            Text(
-              entries.isLoading
-                  ? 'Cargando historial…'
-                  : 'Registra tu primer peso.',
+          else if (points.length == 1)
+            const Text(
+              'Registra tu peso otro día para ver el cambio.',
               style: _muted,
             ),
         ],
       ),
     );
   }
+
+  Future<void> _record(
+    BuildContext context,
+    WidgetRef ref,
+    WeightEntry? current,
+  ) async {
+    final saveWeight = ref.read(saveWeightEntryProvider);
+    final saved = await showModalBottomSheet<WeightEntry>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
+      backgroundColor: Colors.white,
+      builder: (_) => _RecordWeightDialog(
+        current: current,
+        onSave: (weight) => saveWeight(userId, weight),
+      ),
+    );
+    if (saved != null &&
+        context.mounted &&
+        ref.read(authControllerProvider).user?.id == userId) {
+      onRecordSaved(saved);
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(const SnackBar(content: Text('Peso guardado.')));
+    }
+  }
+}
+
+class _WeightChart extends StatelessWidget {
+  const _WeightChart({required this.points, required this.height});
+
+  final List<WeightEntry> points;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final weights = points.map((entry) => entry.kg);
+    final lowest = weights.fold<double?>(
+      null,
+      (low, value) => low == null ? value : math.min(low, value),
+    );
+    final highest = weights.fold<double?>(
+      null,
+      (high, value) => high == null ? value : math.max(high, value),
+    );
+    final middle = lowest == null ? 0.0 : (lowest + highest!) / 2;
+    final band = lowest == null ? 1.0 : math.max(highest! - lowest, 1.0) + .4;
+    return Semantics(
+      container: true,
+      label: points.isEmpty
+          ? 'Sin registros de peso por fecha'
+          : 'Peso por fecha. ${points.map((entry) => '${_date(entry.day)}: ${_kg(entry.kg)} kg').join(', ')}',
+      child: ExcludeSemantics(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _ChartScale(
+              height: height,
+              labels: points.isEmpty
+                  ? const ['—', '—', '—']
+                  : [
+                      _kg(middle + band / 2),
+                      _kg(middle),
+                      _kg(middle - band / 2),
+                    ],
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    height: height,
+                    child: CustomPaint(
+                      painter: const _ChartGrid(),
+                      foregroundPainter: _WeightLine(points, middle, band),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  if (points.length < 2)
+                    Text(
+                      points.isEmpty ? '—' : _date(points.first.day),
+                      style: _muted,
+                    )
+                  else
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(_date(points.first.day), style: _muted),
+                        Text(_date(points.last.day), style: _muted),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 String _kg(double value) => value.toStringAsFixed(1).replaceAll('.', ',');
-String _date(DateTime date) {
+String _month(DateTime date) {
   const months = [
     'ene',
     'feb',
@@ -550,86 +968,92 @@ String _date(DateTime date) {
     'nov',
     'dic',
   ];
-  return '${date.day} ${months[date.month - 1]}';
+  return months[date.month - 1];
 }
 
+String _date(DateTime date) => '${date.day} ${_month(date)}';
+
 class _WeightLine extends CustomPainter {
-  _WeightLine(this.entries);
+  _WeightLine(this.entries, this.middle, this.band);
+
   final List<WeightEntry> entries;
+  final double middle, band;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final values = entries.map((entry) => entry.kg);
-    final lower = values.reduce(math.min);
-    final upper = values.reduce(math.max);
-    final band = math.max(upper - lower, 0.5);
-    final middle = (upper + lower) / 2;
+    if (entries.isEmpty) return;
     int serial(DateTime day) =>
         DateTime.utc(day.year, day.month, day.day).millisecondsSinceEpoch;
     final first = serial(entries.first.day);
     final span = serial(entries.last.day) - first;
-    final points = entries
-        .map(
-          (entry) => Offset(
-            4 + (serial(entry.day) - first) / span * (size.width - 8),
-            size.height / 2 - (entry.kg - middle) / band * (size.height - 16),
-          ),
-        )
-        .toList();
-    final grid = Paint()..color = const Color(0xFF515153);
-    for (var i = 0; i < 4; i++) {
-      final y = i * (size.height - 1) / 3;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+    final points = [
+      for (final entry in entries)
+        Offset(
+          span == 0
+              ? size.width / 2
+              : 5 + (serial(entry.day) - first) / span * (size.width - 10),
+          size.height / 2 - (entry.kg - middle) / band * size.height,
+        ),
+    ];
+    if (span > 0) {
+      final line = Path()..addPolygon(points, false);
+      final fill = Path.from(line)
+        ..lineTo(points.last.dx, size.height)
+        ..lineTo(points.first.dx, size.height)
+        ..close();
+      canvas.drawPath(
+        fill,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x418ABE00), Color(0x008ABE00)],
+          ).createShader(Offset.zero & size),
+      );
+      canvas.drawPath(
+        line,
+        Paint()
+          ..color = _chartInk
+          ..strokeWidth = 2.5
+          ..strokeJoin = StrokeJoin.round
+          ..style = PaintingStyle.stroke,
+      );
     }
-    final line = Path()..addPolygon(points, false);
-    final fill = Path.from(line)
-      ..lineTo(points.last.dx, size.height)
-      ..lineTo(points.first.dx, size.height)
-      ..close();
-    canvas.drawPath(
-      fill,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0x55B8F200), Color(0x00B8F200)],
-        ).createShader(Offset.zero & size),
-    );
-    canvas.drawPath(
-      line,
-      Paint()
-        ..color = _chartLime
-        ..strokeWidth = 2.4
-        ..strokeJoin = StrokeJoin.round
-        ..style = PaintingStyle.stroke,
-    );
+    final dot = Paint()..color = _chartInk;
     for (final point in points) {
-      canvas.drawCircle(point, 3.5, Paint()..color = _chartLime);
+      canvas.drawCircle(point, 4.5, dot);
     }
   }
 
   @override
-  bool shouldRepaint(_WeightLine oldDelegate) => oldDelegate.entries != entries;
+  bool shouldRepaint(_WeightLine oldDelegate) =>
+      !listEquals(oldDelegate.entries, entries) ||
+      oldDelegate.middle != middle ||
+      oldDelegate.band != band;
 }
 
 class _RecordWeightDialog extends StatefulWidget {
-  const _RecordWeightDialog({required this.userId});
-  final String userId;
+  const _RecordWeightDialog({
+    required this.current,
+    required this.onSave,
+  });
+  final WeightEntry? current;
+  final Future<WeightEntry> Function(double weight) onSave;
 
   @override
   State<_RecordWeightDialog> createState() => _RecordWeightDialogState();
 }
 
 class _RecordWeightDialogState extends State<_RecordWeightDialog> {
-  var _value = '';
+  final _input = TextEditingController();
   String? _error;
   var _saving = false;
 
   Future<void> _save() async {
     if (_saving) return;
-    final weight = parseWeightEntry(_value);
+    final weight = parseWeightEntry(_input.text);
     if (weight == null) {
-      setState(() => _error = 'Escribe un peso válido.');
+      setState(() => _error = BodyLimits.weightError);
       return;
     }
     setState(() {
@@ -637,8 +1061,15 @@ class _RecordWeightDialogState extends State<_RecordWeightDialog> {
       _saving = true;
     });
     try {
-      await saveWeightEntry(widget.userId, weight);
-      if (mounted) Navigator.pop(context, true);
+      final saved = await widget.onSave(weight);
+      if (mounted) Navigator.pop(context, saved);
+    } on StateError {
+      if (mounted) {
+        setState(() {
+          _error = 'Tu sesión cambió. Vuelve a abrir Perfil.';
+          _saving = false;
+        });
+      }
     } on Exception {
       if (mounted) {
         setState(() {
@@ -650,36 +1081,153 @@ class _RecordWeightDialogState extends State<_RecordWeightDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
-    child: AlertDialog(
-      title: const Text('Registrar peso'),
-      content: TextField(
-        autofocus: true,
-        enabled: !_saving,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: InputDecoration(
-          labelText: 'Peso de hoy',
-          suffixText: 'kg',
-          errorText: _error,
-        ),
-        onChanged: (value) => _value = value,
-        onSubmitted: (_) => _save(),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.pop(context),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(
-          onPressed: _saving ? null : _save,
-          style: FilledButton.styleFrom(
-            backgroundColor: _chartLime,
-            foregroundColor: _card,
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final today = DateTime.now();
+    final current = widget.current;
+    final recordedToday =
+        current != null && DateUtils.isSameDay(current.day, today);
+    final reference = switch (current) {
+      final entry? when recordedToday => 'Registrado hoy · ${_kg(entry.kg)} kg',
+      final entry? => 'Último registro · ${_kg(entry.kg)} kg',
+      _ => null,
+    };
+    const border = OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(14)),
+      borderSide: BorderSide(color: AppColors.subtleBorder),
+    );
+    return PopScope(
+      canPop: !_saving,
+      child: Theme(
+        data: ThemeData(
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: AppColors.volt,
+            primary: _chartInk,
+            error: AppColors.danger,
+            surface: Colors.white,
           ),
-          child: Text(_saving ? 'Guardando…' : 'Guardar'),
+          textTheme: Theme.of(context).textTheme.apply(
+            bodyColor: AppColors.carbon,
+            displayColor: AppColors.carbon,
+          ),
+          textSelectionTheme: const TextSelectionThemeData(
+            cursorColor: _chartInk,
+            selectionColor: Color(0x508ABE00),
+            selectionHandleColor: _chartInk,
+          ),
         ),
-      ],
-    ),
-  );
+        child: SheetKeyboardInset(
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Registrar peso',
+                          style: _titleLight.copyWith(fontSize: 23),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Cerrar',
+                        onPressed: _saving
+                            ? null
+                            : () => Navigator.pop(context),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Hoy · ${_date(today)} ${today.year}',
+                    style: const TextStyle(color: AppColors.grayMain),
+                  ),
+                  if (reference != null) ...[
+                    const SizedBox(height: 4),
+                    Text(reference, style: _muted),
+                  ],
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Peso de hoy',
+                    style: TextStyle(
+                      color: AppColors.carbon,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _input,
+                    autofocus: true,
+                    readOnly: _saving,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.done,
+                    style: _number.copyWith(
+                      color: AppColors.carbon,
+                      fontSize: 32,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Ej. 70,5',
+                      hintStyle: const TextStyle(color: AppColors.grayMain),
+                      suffixIcon: const Center(
+                        widthFactor: 1,
+                        child: Text(
+                          'kg',
+                          style: TextStyle(
+                            color: AppColors.grayMain,
+                            fontSize: 17,
+                          ),
+                        ),
+                      ),
+                      errorText: _error,
+                      filled: true,
+                      fillColor: AppColors.base,
+                      border: border,
+                      enabledBorder: border,
+                      focusedBorder: border.copyWith(
+                        borderSide: const BorderSide(
+                          color: _chartInk,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                    onChanged: (_) {
+                      if (_error != null) setState(() => _error = null);
+                    },
+                    onSubmitted: (_) => _save(),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    recordedToday
+                        ? 'Al guardar, actualizas el peso de hoy.'
+                        : 'Guardamos un peso por día.',
+                    style: _muted,
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: _saving ? null : _save,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      backgroundColor: AppColors.volt,
+                      foregroundColor: AppColors.carbon,
+                    ),
+                    child: Text(_saving ? 'Guardando…' : 'Guardar peso'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

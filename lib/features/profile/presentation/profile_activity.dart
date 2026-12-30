@@ -1,23 +1,25 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:rivalfit/core/steps/daily_steps.dart';
 
 import '../../exercise/domain/models/saved_training_session.dart';
-import '../../exercise/domain/models/training_session.dart';
 import 'weight_history.dart';
 
-final profileStepsProvider = FutureProvider.autoDispose<Map<String, int>>((
-  ref,
-) async {
-  try {
-    final response = await const MethodChannel('rivalfit/daily_steps')
-        .invokeMapMethod<String, dynamic>('week')
-        .timeout(const Duration(seconds: 12));
-    final days = response?['days'] as Map? ?? const {};
-    return days.map((day, steps) => MapEntry(day as String, steps as int));
-  } on MissingPluginException {
-    return const {};
-  }
-});
+typedef ProfileSteps = ({String status, Map<String, int> days});
+typedef ProfilePeriod = ({DateTime start, int days});
+
+final profileStepsProvider = FutureProvider.autoDispose
+    .family<ProfileSteps, ProfilePeriod>((ref, period) async {
+      final response = await callDailySteps(
+        'week',
+        arguments: {'start': stepsDayKey(period.start), 'days': period.days},
+        timeout: const Duration(seconds: 25),
+      );
+      final days = response?['days'] as Map? ?? const {};
+      return (
+        status: response?['status'] as String? ?? 'unsupported',
+        days: days.map((day, steps) => MapEntry(day as String, steps as int)),
+      );
+    });
 
 typedef ActivityDay = ({double training, double walking});
 typedef ProfileActivity = ({
@@ -25,52 +27,80 @@ typedef ProfileActivity = ({
   Duration duration,
   List<ActivityDay?> days,
   int? average,
+  int? calories,
 });
+
+DateTime? firstProfileRecord(
+  Iterable<SavedTrainingSession> sessions,
+  Iterable<WeightEntry> weights,
+  Iterable<String> stepDates,
+) {
+  DateTime? first;
+  void include(DateTime? value) {
+    if (value == null) return;
+    final day = DateTime(value.year, value.month, value.day);
+    if (first == null || day.isBefore(first!)) first = day;
+  }
+
+  for (final entry in weights) {
+    include(entry.day);
+  }
+  for (final session in sessions) {
+    if (session.countsAsWorkout) {
+      include(session.result.endedAtUtc.toLocal());
+    }
+  }
+  for (final date in stepDates) {
+    include(DateTime.tryParse(date));
+  }
+  return first;
+}
 
 ProfileActivity summarizeProfileActivity(
   List<SavedTrainingSession> sessions,
   Map<String, int> steps,
   List<WeightEntry> weights,
-  DateTime now,
-) {
+  DateTime now, {
+  ProfilePeriod? period,
+}) {
   final today = DateTime(now.year, now.month, now.day);
-  final monday = DateTime(now.year, now.month, now.day - now.weekday + 1);
-  final sunday = DateTime(monday.year, monday.month, monday.day + 7);
-  final timeByDay = List.filled(7, Duration.zero);
+  final first =
+      period?.start ?? DateTime(now.year, now.month, now.day - now.weekday + 1);
+  final length = period?.days ?? 7;
+  final end = DateTime(first.year, first.month, first.day + length);
+  final timeByDay = List.filled(length, Duration.zero);
+  final dates = List.generate(
+    length,
+    (i) => DateTime(first.year, first.month, first.day + i),
+  );
+  final indices = {for (final (i, date) in dates.indexed) date: i};
   var reps = 0;
   var duration = Duration.zero;
   final seen = <String>{};
   for (final session in sessions) {
     final result = session.result;
-    if (result.source != TrainingSource.camera) continue;
-    final confirmed =
-        session.state == SavedSessionState.confirmed &&
-        result.eligibleForSubmission;
-    final tracked =
-        confirmed ||
-        (session.state == SavedSessionState.pending &&
-            result.eligibleForSubmission) ||
-        (session.state == SavedSessionState.personal &&
-            result.eligibleForLocalHistory);
     final ended = result.endedAtUtc.toLocal();
-    if (!tracked ||
-        ended.isBefore(monday) ||
-        !ended.isBefore(sunday) ||
+    if (!session.countsAsWorkout ||
+        ended.isBefore(first) ||
+        !ended.isBefore(end) ||
         !seen.add(result.sessionId)) {
       continue;
     }
-    if (confirmed) reps += result.validReps;
+    reps += result.validReps;
     duration += result.activeDuration;
-    timeByDay[ended.weekday - 1] += result.activeDuration;
+    final day = DateTime(ended.year, ended.month, ended.day);
+    timeByDay[indices[day]!] += result.activeDuration;
   }
-  final days = List<ActivityDay?>.generate(7, (index) {
-    final date = DateTime(monday.year, monday.month, monday.day + index);
+  final days = List<ActivityDay?>.generate(length, (index) {
+    final date = dates[index];
     if (date.isAfter(today)) return null;
-    final kg = weights
-        .where((entry) => !entry.day.isAfter(date))
-        .firstOrNull
-        ?.kg;
-    final stepCount = steps[date.toIso8601String().split('T').first];
+    // [weights] goes from newest to oldest. Days before the first record use
+    // that record, so calories cover the same days as time and reps.
+    final kg =
+        (weights.where((entry) => !entry.day.isAfter(date)).firstOrNull ??
+                weights.lastOrNull)
+            ?.kg;
+    final stepCount = steps[stepsDayKey(date)];
     final trainingTime = timeByDay[index];
     if (kg == null || (stepCount == null && trainingTime == Duration.zero)) {
       return null;
@@ -83,14 +113,15 @@ ProfileActivity summarizeProfileActivity(
     );
   });
   final observed = days.whereType<ActivityDay>().toList();
+  final calories = observed.fold(
+    0.0,
+    (sum, day) => sum + day.training + day.walking,
+  );
   return (
     reps: reps,
     duration: duration,
     days: days,
-    average: observed.isEmpty
-        ? null
-        : (observed.fold(0.0, (sum, day) => sum + day.training + day.walking) /
-                  observed.length)
-              .round(),
+    average: observed.isEmpty ? null : (calories / observed.length).round(),
+    calories: observed.isEmpty ? null : calories.round(),
   );
 }

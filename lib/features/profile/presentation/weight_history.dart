@@ -2,13 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../auth/presentation/controllers/auth_controller.dart';
+import '../domain/body_limits.dart';
 
 typedef WeightEntry = ({DateTime day, double kg});
 
-double? parseWeightEntry(String value) {
-  final kg = double.tryParse(value.trim().replaceAll(',', '.'));
-  return kg != null && kg.isFinite && kg >= 0.01 && kg <= 999 ? kg : null;
-}
+final saveWeightEntryProvider = Provider((_) => saveWeightEntry);
+
+double? parseWeightEntry(String value) => BodyLimits.parseWeight(value);
 
 final weightHistoryProvider = FutureProvider.autoDispose<List<WeightEntry>>((
   ref,
@@ -17,6 +17,10 @@ final weightHistoryProvider = FutureProvider.autoDispose<List<WeightEntry>>((
     authControllerProvider.select((state) => state.user?.id),
   );
   if (owner == null) return const [];
+  return _loadWeightHistory(owner);
+});
+
+Future<List<WeightEntry>> _loadWeightHistory(String owner) async {
   const pageSize = 200;
   final entries = <WeightEntry>[];
   String? before;
@@ -35,20 +39,25 @@ final weightHistoryProvider = FutureProvider.autoDispose<List<WeightEntry>>((
     if (rows.length < pageSize) return entries;
     before = rows.last['measured_on'] as String;
   }
-});
+}
 
-Future<void> saveWeightEntry(String userId, double kg) async {
+/// Keep an existing history intact if profile setup is retried.
+Future<void> saveInitialWeight(String userId, double kg) async {
+  final history = await _loadWeightHistory(userId);
+  if (history.isEmpty) await saveWeightEntry(userId, kg);
+}
+
+Future<WeightEntry> saveWeightEntry(String userId, double kg) async {
   final client = Supabase.instance.client;
   if (client.auth.currentUser?.id != userId) {
     throw StateError('La cuenta activa cambió');
   }
   final now = DateTime.now();
-  final day = DateTime(
-    now.year,
-    now.month,
-    now.day,
-  ).toIso8601String().split('T').first;
+  final day = DateTime(now.year, now.month, now.day);
+  final dayKey = day.toIso8601String().split('T').first;
+  final rounded = (kg * 100).round() / 100;
   await client
-      .rpc<void>('save_my_weight', params: {'p_day': day, 'p_kg': kg})
+      .rpc<void>('save_my_weight', params: {'p_day': dayKey, 'p_kg': rounded})
       .timeout(const Duration(seconds: 15));
+  return (day: day, kg: rounded);
 }
