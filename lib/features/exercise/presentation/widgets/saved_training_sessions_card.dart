@@ -3,14 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
-import 'package:rivalfit/app/widgets/app_card.dart';
 
 import '../../domain/models/saved_training_session.dart';
 import '../../domain/models/training_session.dart';
 import '../controllers/training_storage_providers.dart';
 
-/// Recovery stays in Entrenar so pending sessions remain accessible after
-/// navigation, logout/login and process restarts with the same account.
+/// Recovery stays in Entrenar. The card only takes space when a session was
+/// interrupted or rejected; pending sessions keep syncing in the background.
 class SavedTrainingSessionsCard extends ConsumerStatefulWidget {
   const SavedTrainingSessionsCard({super.key});
 
@@ -43,12 +42,12 @@ class _SavedTrainingSessionsCardState
     if (state == AppLifecycleState.resumed) unawaited(_sync());
   }
 
-  Future<void> _sync({bool force = false}) async {
+  Future<void> _sync() async {
     try {
       final repository = await ref.read(
         trainingSessionRepositoryProvider.future,
       );
-      await repository?.sync(force: force);
+      await repository?.sync();
     } catch (_) {
       if (mounted) {
         setState(
@@ -69,8 +68,10 @@ class _SavedTrainingSessionsCardState
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('¿Descartar esta sesión?'),
-          content: const Text(
-            'Se eliminará el resultado interrumpido de este teléfono.',
+          content: Text(
+            record.state == SavedSessionState.rejected
+                ? 'El servidor no aceptó esta sesión. Se eliminará de este teléfono y no podrás recuperarla.'
+                : 'Se eliminará el resultado interrumpido de este teléfono.',
           ),
           actions: [
             TextButton(
@@ -117,84 +118,20 @@ class _SavedTrainingSessionsCardState
     final state = ref.watch(savedTrainingSessionsProvider);
     return state.when(
       loading: () => const SizedBox.shrink(),
-      error: (_, _) => Padding(
-        padding: const EdgeInsets.only(bottom: 18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('No se pudieron recuperar tus sesiones guardadas.'),
-            TextButton(
-              onPressed: () {
-                ref.invalidate(savedTrainingSessionsProvider);
-                ref.invalidate(trainingSessionRepositoryProvider);
-              },
-              child: const Text('Reintentar'),
-            ),
-          ],
-        ),
-      ),
+      // Progreso already offers a retry when the history cannot be read.
+      error: (_, _) => const SizedBox.shrink(),
       data: (records) {
-        if (records.isEmpty) return const SizedBox.shrink();
         final needsAttention = records
             .where(
               (r) =>
-                  r.state != SavedSessionState.confirmed &&
-                  r.state != SavedSessionState.personal,
+                  r.state == SavedSessionState.draft ||
+                  r.state == SavedSessionState.rejected,
             )
             .toList();
-        if (needsAttention.isEmpty && _error == null) {
-          final latest = records.first;
-          return AppCard(
-            showShadow: false,
-            borderRadius: const BorderRadius.all(Radius.circular(16)),
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.check_circle_outline_rounded,
-                  color: AppColors.success,
-                  semanticLabel: _status(latest),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Última sesión',
-                        style: TextStyle(
-                          color: AppColors.grayMain,
-                          fontSize: 12,
-                        ),
-                      ),
-                      Text(
-                        _sessionLabel(latest),
-                        style: const TextStyle(
-                          color: AppColors.carbon,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        _date(latest),
-                        style: const TextStyle(
-                          color: AppColors.grayMain,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-        final visible = [
-          ...needsAttention.take(_showAll ? needsAttention.length : 3),
-          if (!needsAttention.contains(records.first)) records.first,
-        ];
-        final repository = ref
-            .watch(trainingSessionRepositoryProvider)
-            .valueOrNull;
+        if (needsAttention.isEmpty) return const SizedBox.shrink();
+        final visible = needsAttention.take(
+          _showAll ? needsAttention.length : 3,
+        );
         return Container(
           margin: const EdgeInsets.only(bottom: 18),
           padding: const EdgeInsets.all(18),
@@ -234,39 +171,27 @@ class _SavedTrainingSessionsCardState
                     fontSize: 12,
                   ),
                 ),
-                if (record.state == SavedSessionState.draft)
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      if (record.result.eligibleForSubmission ||
-                          record.result.eligibleForLocalHistory)
-                        TextButton(
-                          onPressed: _busy
-                              ? null
-                              : () => _recover(record, discard: false),
-                          child: const Text('Guardar resultado'),
-                        ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    if (record.state == SavedSessionState.draft &&
+                        (record.result.eligibleForSubmission ||
+                            record.result.eligibleForLocalHistory))
                       TextButton(
                         onPressed: _busy
                             ? null
-                            : () => _recover(record, discard: true),
-                        child: const Text('Descartar'),
+                            : () => _recover(record, discard: false),
+                        child: const Text('Guardar resultado'),
                       ),
-                    ],
-                  ),
-              ],
-              if (repository?.remote.enabled == true &&
-                  records.any((r) => r.state == SavedSessionState.pending))
-                TextButton(
-                  onPressed: repository!.syncing
-                      ? null
-                      : () => _sync(force: true),
-                  child: Text(
-                    repository.syncing
-                        ? 'Sincronizando…'
-                        : 'Reintentar sincronización',
-                  ),
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => _recover(record, discard: true),
+                      child: const Text('Descartar'),
+                    ),
+                  ],
                 ),
+              ],
               if (needsAttention.length > 3)
                 TextButton(
                   onPressed: () => setState(() => _showAll = !_showAll),
