@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 /// Liga de hasta [maxMembers] usuarios. La capacidad la valida el trigger
 /// `trg_league_capacity` en el backend (PRD RF-7).
 class League {
@@ -6,12 +8,14 @@ class League {
   final String emoji;
   final String iconText;
   final String? photoUrl;
+  final Uint8List? photoBytes;
   final String? socialBet;
   final String code;
   final String ownerId;
   final int maxMembers;
   final int memberCount;
   final DateTime createdAt;
+  final bool isDemo;
 
   const League({
     required this.id,
@@ -23,9 +27,43 @@ class League {
     this.emoji = '🏆',
     this.iconText = 'podium',
     this.photoUrl,
+    this.photoBytes,
     this.socialBet,
     this.memberCount = 0,
+    this.isDemo = false,
   });
+
+  League withChallenge(String? challenge) => League(
+    id: id,
+    name: name,
+    code: code,
+    ownerId: ownerId,
+    maxMembers: maxMembers,
+    createdAt: createdAt,
+    emoji: emoji,
+    iconText: iconText,
+    photoUrl: photoUrl,
+    photoBytes: photoBytes,
+    socialBet: challenge,
+    memberCount: memberCount,
+    isDemo: isDemo,
+  );
+
+  League withLocalPhoto(Uint8List bytes) => League(
+    id: id,
+    name: name,
+    code: code,
+    ownerId: ownerId,
+    maxMembers: maxMembers,
+    createdAt: createdAt,
+    emoji: emoji,
+    iconText: iconText,
+    photoUrl: photoUrl,
+    photoBytes: bytes,
+    socialBet: socialBet,
+    memberCount: memberCount,
+    isDemo: isDemo,
+  );
 }
 
 /// Fila del ranking de una liga (weekly_points de la semana en curso).
@@ -68,18 +106,3 @@ int leaguePosition(List<LeagueMember> ranking, int index) =>
     ranking[index].position ??
     (ranking.indexWhere((m) => m.weeklyPoints == ranking[index].weeklyPoints) +
         1);
-
-/// Resultado de busqueda por @alias para invitar amigos.
-class UserSearchResult {
-  final String id;
-  final String displayName;
-  final String? alias;
-  final String? photoUrl;
-
-  const UserSearchResult({
-    required this.id,
-    required this.displayName,
-    this.alias,
-    this.photoUrl,
-  });
-}

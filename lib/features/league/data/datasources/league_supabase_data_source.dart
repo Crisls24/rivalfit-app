@@ -134,11 +134,33 @@ class LeagueSupabaseDataSource {
           fileOptions: const FileOptions(upsert: false),
         );
     final url = _client.storage.from('avatars').getPublicUrl(path);
-    await _client
+    final updated = await _client
         .from('leagues')
         .update({'photo_url': url})
         .eq('id', leagueId)
+        .eq('owner_id', uid)
+        .select('id')
+        .maybeSingle()
         .timeout(_requestTimeout);
+    if (updated == null) {
+      throw const AuthException('Solo el creador puede cambiar la imagen.');
+    }
+  }
+
+  Future<void> updateChallenge(String leagueId, String? challenge) async {
+    final uid = _userId;
+    if (uid == null) throw const AuthException('No autenticado');
+    final updated = await _client
+        .from('leagues')
+        .update({'social_bet': challenge})
+        .eq('id', leagueId)
+        .eq('owner_id', uid)
+        .select('id')
+        .maybeSingle()
+        .timeout(_requestTimeout);
+    if (updated == null) {
+      throw const AuthException('Solo el creador puede editar el reto.');
+    }
   }
 
   /// Une al usuario autenticado a la liga por su codigo. El user_id lo resuelve
@@ -164,23 +186,5 @@ class LeagueSupabaseDataSource {
         .eq('league_id', leagueId)
         .eq('user_id', uid)
         .timeout(_requestTimeout);
-  }
-
-  /// Busca usuarios por @alias o nombre (wildcard `*` de PostgREST = LIKE).
-  Future<List<Map<String, dynamic>>> searchByAlias(String query) async {
-    final uid = _userId;
-    if (uid == null) {
-      throw const AuthException('No autenticado');
-    }
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return const [];
-    final rows = await _client
-        .from('users')
-        .select('id, display_name, alias, photo_url')
-        .or('alias.ilike.*$q*,display_name.ilike.*$q*')
-        .neq('id', uid)
-        .limit(20)
-        .timeout(_requestTimeout);
-    return rows;
   }
 }

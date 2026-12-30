@@ -15,11 +15,6 @@ abstract class LeagueRepository {
     String leagueId,
   );
 
-  /// Busca usuarios por alias o nombre para invitar.
-  Future<({List<UserSearchResult> items, Failure? error})> searchByAlias(
-    String query,
-  );
-
   /// Crea una liga (el creador queda como miembro automaticamente).
   Future<({League? league, Failure? error})> createLeague(
     String name, {
@@ -34,6 +29,9 @@ abstract class LeagueRepository {
     required Uint8List bytes,
     required String fileName,
   });
+
+  /// Changes the challenge for a league owned by the authenticated user.
+  Future<Failure?> updateChallenge(String leagueId, String? challenge);
 
   /// Une al usuario autenticado por codigo de invitacion.
   Future<({League? league, Failure? error})> join(String code);

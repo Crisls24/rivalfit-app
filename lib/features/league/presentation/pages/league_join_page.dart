@@ -8,8 +8,8 @@ import 'package:rivalfit/features/league/presentation/controllers/league_provide
 import 'package:rivalfit/features/league/presentation/widgets/league_emblem_icon.dart';
 
 /// Pagina que abre el enlace de invitacion (com.rivalfit.rivalfit://join/CODE
-/// o https://fit-api.iscx.site/join/CODE). Muestra "TE HAN INVITADO" con el
-/// nombre de la liga y permite unirse con UN SOLO toque.
+/// o https://fit-api.iscx.site/join/CODE). También presenta la liga antes de
+/// confirmar el ingreso cuando el código se captura en la app.
 class LeagueJoinPage extends ConsumerStatefulWidget {
   final String code;
 
@@ -23,6 +23,7 @@ class _LeagueJoinPageState extends ConsumerState<LeagueJoinPage> {
   League? _league;
   bool? _alreadyMember;
   String? _error;
+  String? _joinError;
   bool _invalidCode = false;
   bool _joining = false;
 
@@ -61,16 +62,20 @@ class _LeagueJoinPageState extends ConsumerState<LeagueJoinPage> {
 
   Future<void> _join() async {
     if (_joining) return;
-    setState(() => _joining = true);
+    setState(() {
+      _joining = true;
+      _joinError = null;
+    });
     final error = await ref
         .read(leagueControllerProvider.notifier)
         .join(widget.code);
     if (!mounted) return;
     ref.read(leagueControllerProvider.notifier).consumePendingJoinCode();
     if (error != null) {
-      setState(() => _joining = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error)));
+      setState(() {
+        _joining = false;
+        _joinError = error;
+      });
       return;
     }
     final messenger = ScaffoldMessenger.of(context);
@@ -102,7 +107,7 @@ class _LeagueJoinPageState extends ConsumerState<LeagueJoinPage> {
         onAction: _invalidCode
             ? () {
                 if (context.canPop()) {
-                  context.pop(true);
+                  context.pop(_error);
                 } else {
                   _dismiss();
                 }
@@ -132,6 +137,7 @@ class _LeagueJoinPageState extends ConsumerState<LeagueJoinPage> {
       body = _InviteView(
         league: _league!,
         joining: _joining,
+        joinError: _joinError,
         onJoin: _join,
         onDismiss: _dismiss,
       );
@@ -149,12 +155,14 @@ class _LeagueJoinPageState extends ConsumerState<LeagueJoinPage> {
 class _InviteView extends StatelessWidget {
   final League league;
   final bool joining;
+  final String? joinError;
   final VoidCallback onJoin;
   final VoidCallback onDismiss;
 
   const _InviteView({
     required this.league,
     required this.joining,
+    required this.joinError,
     required this.onJoin,
     required this.onDismiss,
   });
@@ -168,6 +176,7 @@ class _InviteView extends StatelessWidget {
           children: [
             LeagueBadge(
               photoUrl: league.photoUrl,
+              bytes: league.photoBytes,
               size: 76,
               background: AppColors.volt.withValues(alpha: 0.22),
               borderColor: AppColors.volt.withValues(alpha: 0.6),
@@ -175,7 +184,7 @@ class _InviteView extends StatelessWidget {
             ),
             const SizedBox(height: 22),
             const Text(
-              'TE HAN INVITADO',
+              'INVITACIÓN A LIGA',
               style: TextStyle(
                 color: AppColors.carbon,
                 fontSize: 12,
@@ -196,7 +205,7 @@ class _InviteView extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              '${league.memberCount}/${league.maxMembers} integrantes listos para competir.',
+              '${league.memberCount} de ${league.maxMembers} integrantes',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: AppColors.grayMain.withValues(alpha: 0.85),
@@ -204,6 +213,15 @@ class _InviteView extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
+            if (league.socialBet case final challenge?
+                when challenge.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                challenge,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.carbon),
+              ),
+            ],
             const SizedBox(height: 20),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
@@ -223,6 +241,18 @@ class _InviteView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 30),
+            if (joinError case final message?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: AppColors.danger),
+                  ),
+                ),
+              ),
             Material(
               color: AppColors.volt,
               borderRadius: BorderRadius.circular(18),

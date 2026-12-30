@@ -54,18 +54,6 @@ class LeagueRepositoryImpl implements LeagueRepository {
   }
 
   @override
-  Future<({List<UserSearchResult> items, Failure? error})> searchByAlias(
-    String query,
-  ) async {
-    try {
-      final rows = await dataSource.searchByAlias(query);
-      return (items: rows.map(_searchFromMap).toList(), error: null);
-    } catch (e) {
-      return (items: const <UserSearchResult>[], error: _friendly(e));
-    }
-  }
-
-  @override
   Future<({League? league, Failure? error})> createLeague(
     String name, {
     String emoji = '🏆',
@@ -98,6 +86,16 @@ class LeagueRepositoryImpl implements LeagueRepository {
       return null;
     } catch (e) {
       return _friendly(e);
+    }
+  }
+
+  @override
+  Future<Failure?> updateChallenge(String leagueId, String? challenge) async {
+    try {
+      await dataSource.updateChallenge(leagueId, challenge);
+      return null;
+    } catch (error) {
+      return _friendly(error);
     }
   }
 
@@ -230,14 +228,5 @@ LeagueMember _memberFromMap(Map<String, dynamic> row) {
     photoUrl: user['photo_url'] as String?,
     weeklyPoints: (row['weekly_points'] as num?)?.toInt() ?? 0,
     joinedAt: DateTime.parse(row['joined_at'] as String),
-  );
-}
-
-UserSearchResult _searchFromMap(Map<String, dynamic> row) {
-  return UserSearchResult(
-    id: row['id'] as String,
-    displayName: (row['display_name'] as String?) ?? 'Rival',
-    alias: row['alias'] as String?,
-    photoUrl: row['photo_url'] as String?,
   );
 }

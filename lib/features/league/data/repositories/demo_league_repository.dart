@@ -5,10 +5,16 @@ import 'package:rivalfit/features/league/domain/models/league.dart';
 import 'package:rivalfit/features/league/domain/repositories/league_repository.dart';
 
 class DemoLeagueRepository implements LeagueRepository {
-  DemoLeagueRepository(this._currentUserId);
+  DemoLeagueRepository(
+    this._currentUserId, {
+    bool asMember = const bool.fromEnvironment('LEAGUE_DEMO_MEMBER'),
+  }) : _asMember = asMember;
 
   final String? Function() _currentUserId;
+  final bool _asMember;
   bool _joined = true;
+  Uint8List? _photoBytes;
+  String? _challenge = 'El equipo intenta sumar 350 repeticiones esta semana';
   final DateTime _createdAt = DateTime.now().subtract(const Duration(days: 6));
 
   String get _userId {
@@ -20,56 +26,62 @@ class DemoLeagueRepository implements LeagueRepository {
     id: 'demo-league',
     name: 'Escuadra Rival',
     code: 'DEMO42',
-    ownerId: _userId,
+    ownerId: _asMember ? 'demo-kevin' : _userId,
     maxMembers: 10,
     memberCount: 5,
     createdAt: _createdAt,
     emoji: '🔥',
-    socialBet: 'Reto semanal: 60 repeticiones al día',
+    socialBet: _challenge,
+    photoBytes: _photoBytes,
+    isDemo: true,
   );
 
   List<LeagueMember> get _ranking {
     final now = DateTime.now();
     return [
       LeagueMember(
-        userId: _userId,
-        displayName: 'Cris Losada',
-        alias: 'cris',
-        weeklyPoints: 320,
-        position: 1,
-        legReps: 54,
-        chestArmReps: 18,
-        lastSession: (
-          exercise: 'sentadillas',
-          reps: 30,
-          endedAt: now.subtract(const Duration(minutes: 12)),
-        ),
-        dailyAward: (reps: 42, day: now, closed: false),
-        joinedAt: _createdAt,
-      ),
-      LeagueMember(
         userId: 'demo-kevin',
         displayName: 'Kevin Ruiz',
         alias: 'kevinr',
-        weeklyPoints: 285,
-        position: 2,
-        legReps: 40,
-        chestArmReps: 8,
-        lastSession: (
-          exercise: 'lagartijas',
-          reps: 22,
-          endedAt: now.subtract(const Duration(hours: 2)),
+        weeklyPoints: 101,
+        position: 1,
+        legReps: 48,
+        chestArmReps: 53,
+        lastSession: (exercise: 'lagartijas', reps: 24, endedAt: now),
+        dailyAward: (
+          reps: 42,
+          day: DateTime(now.year, now.month, now.day),
+          closed: false,
         ),
-        joinedAt: _createdAt.add(const Duration(days: 1)),
+        joinedAt: _asMember
+            ? _createdAt
+            : _createdAt.add(const Duration(days: 1)),
+      ),
+      LeagueMember(
+        userId: _userId,
+        displayName: 'Alex Reyes',
+        alias: 'alexr',
+        weeklyPoints: 100,
+        position: 2,
+        legReps: 64,
+        chestArmReps: 36,
+        lastSession: (
+          exercise: 'sentadillas',
+          reps: 30,
+          endedAt: now.subtract(const Duration(minutes: 40)),
+        ),
+        joinedAt: _asMember
+            ? _createdAt.add(const Duration(days: 1))
+            : _createdAt,
       ),
       LeagueMember(
         userId: 'demo-mari',
         displayName: 'Mari Torres',
-        alias: 'marit',
-        weeklyPoints: 240,
-        position: 3,
-        legReps: 12,
-        chestArmReps: 34,
+        alias: 'maritorres_entrena',
+        weeklyPoints: 100,
+        position: 2,
+        legReps: 35,
+        chestArmReps: 65,
         lastSession: (
           exercise: 'lagartijas',
           reps: 28,
@@ -81,9 +93,9 @@ class DemoLeagueRepository implements LeagueRepository {
         userId: 'demo-diego',
         displayName: 'Diego Pérez',
         alias: 'diegop',
-        weeklyPoints: 180,
+        weeklyPoints: 26,
         position: 4,
-        legReps: 18,
+        legReps: 20,
         chestArmReps: 6,
         lastSession: (
           exercise: 'sentadillas',
@@ -96,18 +108,22 @@ class DemoLeagueRepository implements LeagueRepository {
         userId: 'demo-ana',
         displayName: 'Ana Soto',
         alias: 'anas',
-        weeklyPoints: 95,
+        weeklyPoints: 0,
         position: 5,
-        legReps: 0,
-        chestArmReps: 10,
-        lastSession: (
-          exercise: 'lagartijas',
-          reps: 12,
-          endedAt: now.subtract(const Duration(days: 2)),
-        ),
         joinedAt: _createdAt.add(const Duration(days: 4)),
       ),
     ];
+  }
+
+  @override
+  Future<Failure?> updateChallenge(String leagueId, String? challenge) async {
+    if (leagueId != _league.id || !_joined || _asMember) {
+      return const AuthFailure(
+        message: 'Solo el creador puede editar el reto.',
+      );
+    }
+    _challenge = challenge;
+    return null;
   }
 
   @override
@@ -129,34 +145,6 @@ class DemoLeagueRepository implements LeagueRepository {
   );
 
   @override
-  Future<({List<UserSearchResult> items, Failure? error})> searchByAlias(
-    String query,
-  ) async {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return (items: <UserSearchResult>[], error: null);
-    return (
-      items: _ranking
-          .where((member) => member.userId != _userId)
-          .where(
-            (member) =>
-                '${member.name} ${member.displayName}'
-                    .toLowerCase()
-                    .contains(q),
-          )
-          .map(
-            (member) => UserSearchResult(
-              id: member.userId,
-              displayName: member.displayName,
-              alias: member.alias,
-              photoUrl: member.photoUrl,
-            ),
-          )
-          .toList(),
-      error: null,
-    );
-  }
-
-  @override
   Future<({League? league, Failure? error})> createLeague(
     String name, {
     String emoji = '🏆',
@@ -171,12 +159,29 @@ class DemoLeagueRepository implements LeagueRepository {
     required String leagueId,
     required Uint8List bytes,
     required String fileName,
-  }) async => null;
+  }) async {
+    if (leagueId != _league.id || !_joined || _asMember) {
+      return const AuthFailure(
+        message: 'Solo el creador puede cambiar la imagen.',
+      );
+    }
+    _photoBytes = bytes;
+    return null;
+  }
 
   @override
   Future<({League? league, Failure? error})> join(String code) async {
+    final found = await findByCode(code);
+    if (found.league == null) {
+      return (
+        league: null,
+        error: const NotFoundFailure(
+          message: 'El código no es válido o la liga ya no existe.',
+        ),
+      );
+    }
     _joined = true;
-    return (league: _league, error: null);
+    return found;
   }
 
   @override

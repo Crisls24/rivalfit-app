@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:rivalfit/features/league/data/datasources/league_supabase_data_source.dart';
 import 'package:rivalfit/features/league/data/repositories/league_repository_impl.dart';
 import 'package:rivalfit/features/league/domain/repositories/league_repository.dart';
@@ -17,8 +18,16 @@ final leagueRepositoryProvider = Provider<LeagueRepository>((ref) {
   );
 });
 
-/// Controlador compartido de la tab Liga (crear, unirse, ranking, salir).
+/// Controlador compartido de la tab Liga (crear, unirse, ranking, salir). Se
+/// reinicia solo cuando cambia la cuenta, no al renovar la sesion ni al editar
+/// el perfil.
 final leagueControllerProvider =
     StateNotifierProvider<LeagueController, LeagueState>((ref) {
-  return LeagueController(ref.watch(leagueRepositoryProvider));
+  final controller = LeagueController(ref.watch(leagueRepositoryProvider));
+  ref.listen(
+    authControllerProvider.select((state) => state.user?.id),
+    (previous, _) =>
+        controller.resetForAccount(keepInvitation: previous == null),
+  );
+  return controller;
 });
