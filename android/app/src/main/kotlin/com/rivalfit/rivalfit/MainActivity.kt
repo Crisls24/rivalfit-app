@@ -56,7 +56,10 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rivalfit/app_settings")
             .setMethodCallHandler { call, result ->
-                if (call.method == "open") {
+                if (call.method == "hasFirebaseConfig") {
+                    val appId = resources.getIdentifier("google_app_id", "string", packageName)
+                    result.success(appId != 0)
+                } else if (call.method == "open") {
                     try {
                         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             Uri.parse("package:$packageName")))
