@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/core/notifications/league_push.dart';
 
 import '../tabs/progress_view.dart';
 import '../tabs/profile_view.dart';
@@ -11,12 +12,13 @@ import '../tabs/training_view.dart';
 import 'package:rivalfit/features/league/presentation/pages/league_view.dart';
 
 /// Shell principal de la app. Una barra inferior navega entre las 4 secciones:
-/// Entrenar, Liga/amigos, Mi progreso y Perfil. [IndexedStack] conserva el
-/// estado de cada tab mientras se navega entre ellas.
+/// Entrenar, Liga/amigos, Mi progreso y Perfil. Las pestañas visitadas
+/// se mantienen montadas para conservar el estado al volver.
 class HomePage extends ConsumerStatefulWidget {
-  const HomePage({super.key, this.openLeague = false});
+  const HomePage({super.key, this.openLeague = false, this.pushNotice});
 
   final bool openLeague;
+  final String? pushNotice;
 
   @override
   ConsumerState<HomePage> createState() => _HomePageState();
@@ -25,19 +27,38 @@ class HomePage extends ConsumerStatefulWidget {
 class _HomePageState extends ConsumerState<HomePage> {
   late int _index = widget.openLeague ? 1 : 0;
   bool _progressVisited = false;
+  bool _profileVisited = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      try {
+        await ref.read(leaguePushProvider)?.sync(prompt: true);
+      } on Exception {
+        debugPrint('No se pudo solicitar el permiso de notificaciones.');
+      }
+    });
+  }
 
   void _selectTab(int index) {
     if (index == _index) return;
     setState(() {
       _index = index;
       if (index == 2) _progressVisited = true;
+      if (index == 3) _profileVisited = true;
     });
   }
 
   @override
   void didUpdateWidget(covariant HomePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.openLeague && !oldWidget.openLeague) _index = 1;
+    if (widget.pushNotice != null &&
+        widget.pushNotice != oldWidget.pushNotice) {
+      _index = widget.openLeague ? 1 : 0;
+    } else if (widget.openLeague && !oldWidget.openLeague) {
+      _index = 1;
+    }
   }
 
   @override
@@ -57,7 +78,14 @@ class _HomePageState extends ConsumerState<HomePage> {
       TrainingView(onGoToLeague: () => _selectTab(1)),
       const LeagueView(),
       _progressVisited ? const ProgressView() : const SizedBox.shrink(),
-      if (_index == 3) const ProfileView() else const SizedBox.shrink(),
+      if (_profileVisited)
+        ProfileView(
+          key: ValueKey(
+            ref.watch(authControllerProvider.select((state) => state.user?.id)),
+          ),
+        )
+      else
+        const SizedBox.shrink(),
     ];
     return Scaffold(
       backgroundColor: AppColors.iceBackground,
