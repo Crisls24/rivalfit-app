@@ -134,6 +134,11 @@ documentos internos no se versiona aqui.
 
 ## Dev setup
 
+Para probar las notificaciones en Android, coloca en
+`android/app/google-services.json` la configuración del cliente
+`com.rivalfit.rivalfit` del mismo proyecto Firebase que usa el servidor.
+La compilación sin ese archivo arranca con las notificaciones deshabilitadas.
+
 La version de Flutter esta fijada con [FVM](https://fvm.app) en `.fvmrc`
 (Flutter 3.47.1). No uses tu Flutter global.
 
@@ -162,19 +167,22 @@ La version de Flutter esta fijada con [FVM](https://fvm.app) en `.fvmrc`
 5. Corre la app con los `--dart-define`:
 
    ```powershell
-   fvm flutter run --dart-define=SUPABASE_URL="<URL_DE_TU_SUPABASE>" --dart-define=SUPABASE_ANON_KEY="<ANON_KEY>"
+   fvm flutter run --dart-define=SUPABASE_URL="<URL_DE_TU_SUPABASE>" --dart-define=SUPABASE_ANON_KEY="<ANON_KEY>" --dart-define=TRAINING_SYNC_ENABLED=true
    ```
 
 Tambien puedes compilar un APK con los mismos valores:
 
 ```powershell
-fvm flutter build apk --debug --dart-define=SUPABASE_URL="<URL_DE_TU_SUPABASE>" --dart-define=SUPABASE_ANON_KEY="<ANON_KEY>"
+fvm flutter build apk --debug --dart-define=SUPABASE_URL="<URL_DE_TU_SUPABASE>" --dart-define=SUPABASE_ANON_KEY="<ANON_KEY>" --dart-define=TRAINING_SYNC_ENABLED=true
 ```
 
 > Importante: los `--dart-define` se necesitan tanto en `run` como en
 > `build apk`. Si compilas sin `SUPABASE_ANON_KEY`, el cliente envia una API key
 > vacia, el gateway responde HTTP 401 en texto plano y la app muestra "No
 > pudimos conectar con el servidor" en todos los flujos de Auth.
+>
+> `TRAINING_SYNC_ENABLED=true` tambien va en ambos comandos: sin ese valor las
+> sesiones nuevas se quedan en el telefono y no suman a Progreso ni a Liga.
 
 Para editar en VS Code instala las extensiones recomendadas
 (`.vscode/extensions.json`). La configuracion de VS Code usa el SDK de FVM y
@@ -186,7 +194,7 @@ depuracion; no se guardan en el repositorio.
 ```sh
 fvm flutter analyze
 fvm flutter test
-fvm flutter run --dart-define=SUPABASE_URL="<URL_DE_TU_SUPABASE>" --dart-define=SUPABASE_ANON_KEY="<ANON_KEY>"
+fvm flutter run --dart-define=SUPABASE_URL="<URL_DE_TU_SUPABASE>" --dart-define=SUPABASE_ANON_KEY="<ANON_KEY>" --dart-define=TRAINING_SYNC_ENABLED=true
 ```
 
 ## CI
