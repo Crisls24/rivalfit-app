@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 /// Aplica el espacio del teclado sin reconstruir el contenido de la hoja.
-class LeagueKeyboardInset extends StatelessWidget {
-  const LeagueKeyboardInset({super.key, required this.child});
+class SheetKeyboardInset extends StatelessWidget {
+  const SheetKeyboardInset({super.key, required this.child});
 
   final Widget child;
 

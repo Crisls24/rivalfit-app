@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/core/widgets/photo_editor.dart';
 import 'package:rivalfit/features/league/presentation/widgets/league_emblem_icon.dart';
-import 'package:rivalfit/features/league/presentation/widgets/league_keyboard_inset.dart';
+import 'package:rivalfit/core/widgets/sheet_keyboard_inset.dart';
 import 'package:share_plus/share_plus.dart';
 
 Future<bool?> showCreateLeagueSheet(
@@ -33,13 +33,15 @@ Future<bool?> showCreateLeagueSheet(
 Future<String?> showLeagueCodeSheet(
   BuildContext context, {
   String initialCode = '',
+  String? initialError,
 }) {
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _LeagueCodeSheet(initialCode: initialCode),
+    builder: (_) =>
+        _LeagueCodeSheet(initialCode: initialCode, initialError: initialError),
   );
 }
 
@@ -51,69 +53,140 @@ Future<void> showShareRivalFitSheet(BuildContext context) {
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (sheetContext) => _LeagueSheet(
-      title: 'Compartir RivalFit',
-      content: [
-        const Center(
-          child: LeagueBadge(size: 58, background: AppColors.carbon),
+    builder: (_) => const _ShareRivalFitSheet(),
+  );
+}
+
+class _ShareRivalFitSheet extends StatefulWidget {
+  const _ShareRivalFitSheet();
+
+  @override
+  State<_ShareRivalFitSheet> createState() => _ShareRivalFitSheetState();
+}
+
+class _ShareRivalFitSheetState extends State<_ShareRivalFitSheet> {
+  String? _feedback;
+  bool _failed = false;
+  bool _sharing = false;
+
+  Future<void> _share() async {
+    if (_sharing) return;
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box == null || !box.hasSize
+        ? null
+        : box.localToGlobal(Offset.zero) & box.size;
+    setState(() {
+      _sharing = true;
+      _feedback = null;
+    });
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          text:
+              'Descarga RivalFit para entrenar y competir con tus amigos.'
+              '\n\n$_downloadLink',
+          sharePositionOrigin: origin,
         ),
-        const SizedBox(height: 12),
-        const Text(
-          'Envía el enlace de descarga a tus amigos.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: AppColors.grayMain),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _feedback = 'No pudimos abrir las opciones para compartir.';
+          _failed = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  Future<void> _copy() async {
+    if (_sharing) return;
+    try {
+      await Clipboard.setData(const ClipboardData(text: _downloadLink));
+      if (!mounted) return;
+      setState(() {
+        _feedback = 'Enlace copiado';
+        _failed = false;
+      });
+    } on PlatformException {
+      if (!mounted) return;
+      setState(() {
+        _feedback = 'No se pudo copiar el enlace. Inténtalo de nuevo.';
+        _failed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _LeagueSheet(
+    title: 'Compartir RivalFit',
+    content: [
+      const Text(
+        'Envía el enlace de descarga a tus amigos.',
+        style: TextStyle(color: AppColors.grayMain),
+      ),
+      const SizedBox(height: 16),
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.carbon,
+          borderRadius: BorderRadius.circular(16),
         ),
-      ],
-      actions: [
-        FilledButton.icon(
-          onPressed: () async {
-            final box = sheetContext.findRenderObject() as RenderBox?;
-            final origin = box == null || !box.hasSize
-                ? null
-                : box.localToGlobal(Offset.zero) & box.size;
-            try {
-              await SharePlus.instance.share(
-                ShareParams(
-                  text:
-                      'Descarga RivalFit para entrenar y competir con tus amigos.\n\n$_downloadLink',
-                  sharePositionOrigin: origin,
-                ),
-              );
-            } catch (_) {
-              if (!sheetContext.mounted) return;
-              ScaffoldMessenger.of(sheetContext).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'No pudimos abrir las opciones para compartir.',
-                  ),
-                ),
-              );
-            }
-          },
-          icon: const Icon(Icons.share_outlined, size: 18),
-          label: const Text('Compartir enlace'),
-          style: _voltButton,
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'RivalFit',
+              style: TextStyle(
+                color: AppColors.volt,
+                fontSize: 27,
+                fontWeight: FontWeight.w900,
+                fontStyle: FontStyle.italic,
+                letterSpacing: -1.2,
+              ),
+            ),
+            SizedBox(height: 6),
+            SelectableText(
+              _downloadLink,
+              style: TextStyle(color: Colors.white70),
+            ),
+          ],
         ),
-        const SizedBox(height: 6),
-        FilledButton.tonalIcon(
-          onPressed: () async {
-            await Clipboard.setData(const ClipboardData(text: _downloadLink));
-            if (!sheetContext.mounted) return;
-            Navigator.of(sheetContext).pop();
-            if (!context.mounted) return;
-            ScaffoldMessenger.of(context)
-                .showSnackBar(const SnackBar(content: Text('Enlace copiado')));
-          },
-          icon: const Icon(Icons.content_copy_rounded, size: 18),
-          label: const Text('Copiar enlace'),
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.panelSoft,
-            foregroundColor: AppColors.carbon,
-            minimumSize: const Size(0, 48),
+      ),
+      if (_feedback case final message?)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              message,
+              style: TextStyle(
+                color: _failed ? AppColors.danger : AppColors.grayMain,
+              ),
+            ),
           ),
         ),
-      ],
-    ),
+    ],
+    actions: [
+      FilledButton.icon(
+        onPressed: _sharing ? null : _share,
+        icon: const Icon(Icons.share_outlined, size: 18),
+        label: const Text('Compartir enlace'),
+        style: _voltButton,
+      ),
+      const SizedBox(height: 6),
+      FilledButton.tonalIcon(
+        onPressed: _sharing ? null : _copy,
+        icon: const Icon(Icons.content_copy_rounded, size: 18),
+        label: const Text('Copiar enlace'),
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.panelSoft,
+          foregroundColor: AppColors.carbon,
+          minimumSize: const Size(0, 48),
+        ),
+      ),
+    ],
   );
 }
 
@@ -158,7 +231,7 @@ class _LeagueSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: !busy,
-      child: LeagueKeyboardInset(
+      child: SheetKeyboardInset(
         child: Material(
           color: AppColors.iceBackground,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
@@ -273,12 +346,7 @@ class _CreateLeagueSheetState extends State<CreateLeagueSheet> {
       // Da al botón la oportunidad de pintar su estado antes de abrir Android.
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
-      final file = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 85,
-      );
+      final file = await pickPhotoFromGallery();
       if (file == null || !mounted) return;
       final bytes = await file.readAsBytes();
       if (!mounted) return;
@@ -477,18 +545,30 @@ class _CreateLeagueSheetState extends State<CreateLeagueSheet> {
 }
 
 class _LeagueCodeSheet extends StatefulWidget {
-  const _LeagueCodeSheet({required this.initialCode});
+  const _LeagueCodeSheet({
+    required this.initialCode,
+    required this.initialError,
+  });
 
   final String initialCode;
+  final String? initialError;
 
   @override
   State<_LeagueCodeSheet> createState() => _LeagueCodeSheetState();
 }
 
 class _LeagueCodeSheetState extends State<_LeagueCodeSheet> {
-  late final _controller = TextEditingController(text: widget.initialCode);
+  late final _controller = TextEditingController.fromValue(
+    TextEditingValue(
+      text: widget.initialCode,
+      selection: TextSelection(
+        baseOffset: 0,
+        extentOffset: widget.initialCode.length,
+      ),
+    ),
+  );
   static final _validCode = RegExp(r'^[A-Z0-9]{6}$');
-  String? _error;
+  late String? _error = widget.initialError;
 
   String get _code => _controller.text.toUpperCase();
 
@@ -499,11 +579,21 @@ class _LeagueCodeSheetState extends State<_LeagueCodeSheet> {
   }
 
   void _submit() {
-    if (_validCode.hasMatch(_code)) Navigator.of(context).pop(_code);
+    if (!_validCode.hasMatch(_code)) {
+      setState(() => _error = 'Escribe las 6 letras o números del código.');
+      return;
+    }
+    Navigator.of(context).pop(_code);
   }
 
   Future<void> _paste() async {
-    final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
+    final ClipboardData? clipboard;
+    try {
+      clipboard = await Clipboard.getData(Clipboard.kTextPlain);
+    } on PlatformException {
+      if (mounted) setState(() => _error = 'No se pudo leer el portapapeles.');
+      return;
+    }
     if (!mounted) return;
     final code = clipboard?.text?.trim().toUpperCase() ?? '';
     if (!_validCode.hasMatch(code)) {
@@ -526,13 +616,11 @@ class _LeagueCodeSheetState extends State<_LeagueCodeSheet> {
     return _LeagueSheet(
       title: 'Tengo un código',
       content: [
-        const Text(
-          'Escribe o pega los 6 caracteres.',
-          style: TextStyle(color: AppColors.grayMain),
-        ),
-        const SizedBox(height: 12),
         TextField(
           controller: _controller,
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
           textCapitalization: TextCapitalization.characters,
           textInputAction: TextInputAction.go,
           inputFormatters: [
@@ -547,31 +635,27 @@ class _LeagueCodeSheetState extends State<_LeagueCodeSheet> {
             letterSpacing: 3,
           ),
           decoration: _leagueField('ABC123').copyWith(
+            labelText: 'Código de invitación',
+            floatingLabelBehavior: FloatingLabelBehavior.always,
             errorText: _error,
-            semanticCounterText: 'Código de 6 caracteres',
-          ),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: _paste,
-            style: TextButton.styleFrom(foregroundColor: AppColors.carbon),
-            icon: const Icon(Icons.content_paste_rounded, size: 17),
-            label: const Text('Pegar código'),
+            errorMaxLines: 3,
+            helperText: '6 letras o números',
+            suffixIcon: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 4),
+              child: TextButton(
+                onPressed: _paste,
+                style: TextButton.styleFrom(foregroundColor: AppColors.carbon),
+                child: const Text('Pegar'),
+              ),
+            ),
           ),
         ),
       ],
       actions: [
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: _controller,
+        FilledButton(
+          onPressed: _submit,
+          style: _voltButton,
           child: const Text('Ver liga'),
-          builder: (context, value, child) => FilledButton(
-            onPressed: _validCode.hasMatch(value.text.toUpperCase())
-                ? _submit
-                : null,
-            style: _voltButton,
-            child: child,
-          ),
         ),
       ],
     );
