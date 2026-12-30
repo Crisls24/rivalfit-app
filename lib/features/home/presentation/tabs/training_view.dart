@@ -5,9 +5,12 @@ import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:rivalfit/app/widgets/app_card.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:rivalfit/features/exercise/domain/models/exercise.dart';
+import 'package:rivalfit/features/exercise/presentation/widgets/saved_training_sessions_card.dart';
 import 'package:rivalfit/features/league/presentation/controllers/league_providers.dart';
+import 'package:rivalfit/features/profile/presentation/profile_welcome.dart';
 
 import '../widgets/daily_steps_card.dart';
+import '../widgets/exercise_pose_icon.dart';
 import '../widgets/recommended_routine_card.dart';
 import '../widgets/weekly_progress_card.dart';
 
@@ -18,14 +21,30 @@ class TrainingView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(authControllerProvider).user;
+    final user = ref.watch(
+      authControllerProvider.select(
+        (state) => (
+          id: state.user?.id,
+          name: state.user?.displayName.trim() ?? '',
+          photoUrl: state.user?.photoUrl,
+        ),
+      ),
+    );
     final hasLeague = ref.watch(
       leagueControllerProvider.select((state) => state.league != null),
     );
-    final name = user?.displayName.trim() ?? '';
-    final photoUrl = user?.photoUrl;
+    final name = user.name;
+    final welcome =
+        user.id != null && ref.watch(newProfileWelcomeProvider) == user.id;
+    final photoUrl = user.photoUrl;
     final hasPhoto = photoUrl != null && photoUrl.isNotEmpty;
     final initials = name.isEmpty ? 'R' : name.characters.first.toUpperCase();
+    const activitySection = [
+      SizedBox(height: 16),
+      _SectionHeading('Tu actividad'),
+      SizedBox(height: 10),
+      _ActivityPanel(),
+    ];
 
     return ColoredBox(
       color: AppColors.iceBackground,
@@ -74,7 +93,38 @@ class TrainingView extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const RecommendedRoutineCard(),
+                  if (welcome)
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(4, 5, 4, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Tu primer entrenamiento',
+                            style: TextStyle(
+                              color: AppColors.carbon,
+                              fontSize: 25,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          Text(
+                            'Elige un ejercicio para ver la guía antes de activar la cámara.',
+                            style: TextStyle(color: AppColors.grayMain),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const SavedTrainingSessionsCard(),
+                  RecommendedRoutineCard(
+                    onExerciseSelected: welcome
+                        ? () =>
+                              ref
+                                      .read(newProfileWelcomeProvider.notifier)
+                                      .state =
+                                  null
+                        : null,
+                  ),
+                  if (welcome) ...activitySection,
                   const SizedBox(height: 15),
                   const _SectionHeading('Ejercicios libres'),
                   const SizedBox(height: 10),
@@ -98,10 +148,7 @@ class TrainingView extends ConsumerWidget {
                       );
                     },
                   ),
-                  const SizedBox(height: 16),
-                  const _SectionHeading('Tu actividad'),
-                  const SizedBox(height: 10),
-                  const _ActivityPanel(),
+                  if (!welcome) ...activitySection,
                   const SizedBox(height: 12),
                   AppCard(
                     showShadow: false,
@@ -229,13 +276,11 @@ class _MovementTile extends StatelessWidget {
               Positioned(
                 right: 6,
                 bottom: 4,
-                child: Image.asset(
-                  'assets/icons/pose-${exercise.id}.png',
+                child: ExercisePoseIcon(
+                  exercise.id,
                   width: artworkWidth,
                   height: squat ? 68 : 52,
                   alignment: Alignment.bottomRight,
-                  fit: BoxFit.contain,
-                  excludeFromSemantics: true,
                 ),
               ),
               ConstrainedBox(

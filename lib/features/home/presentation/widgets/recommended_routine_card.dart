@@ -1,78 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
-import 'package:rivalfit/features/exercise/domain/models/training_session.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart';
+import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 
-import 'exercise_pose_icon.dart';
-
-const _routineName = 'Cuerpo completo';
 const _routineDetails = '8 min · 3 ejercicios';
-const _routineExercises = [
-  (name: 'Sentadillas', target: '10 reps', movement: TrainingMovement.squat),
-  (name: 'Lagartijas', target: '6 reps', movement: TrainingMovement.pushUp),
-  (name: 'Plancha', target: '20 s', movement: TrainingMovement.plank),
-];
 
-class RecommendedRoutineCard extends StatelessWidget {
-  const RecommendedRoutineCard({super.key});
+class RecommendedRoutineCard extends ConsumerWidget {
+  const RecommendedRoutineCard({super.key, this.onExerciseSelected});
 
-  Future<void> _showRoutine(BuildContext context) async {
-    final selected = await showModalBottomSheet<TrainingMovement>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                _routineName,
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Rutina recomendada · $_routineDetails',
-                style: const TextStyle(color: AppColors.grayMain),
-              ),
-              const SizedBox(height: 12),
-              for (final exercise in _routineExercises)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: ExercisePoseIcon(exercise.movement),
-                  title: Text(exercise.name),
-                  subtitle: Text(exercise.target),
-                ),
-              const SizedBox(height: 12),
-              _RoutineButton(
-                label: 'Empezar sentadillas',
-                onPressed: () =>
-                    Navigator.of(context).pop(TrainingMovement.squat),
-              ),
-              TextButton(
-                onPressed: () =>
-                    Navigator.of(context).pop(TrainingMovement.pushUp),
-                child: const Text('Empezar lagartijas'),
-              ),
-              TextButton(
-                onPressed: () =>
-                    Navigator.of(context).pop(TrainingMovement.plank),
-                child: const Text('Empezar plancha'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (selected != null && context.mounted) {
-      context.push('/exercise/${selected.id}');
-    }
-  }
+  final VoidCallback? onExerciseSelected;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final level =
+        ref.watch(authControllerProvider.select((s) => s.user?.fitnessLevel)) ??
+        FitnessLevel.beginner;
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: ColoredBox(
@@ -82,32 +26,34 @@ class RecommendedRoutineCard extends StatelessWidget {
           children: [
             const _RoutineCover(),
             const Divider(height: 1, thickness: 1, color: Color(0xFF494949)),
-            const IntrinsicHeight(
+            IntrinsicHeight(
               child: Row(
                 children: [
-                  _RoutineDose('10 sentadillas'),
+                  _RoutineDose('${level.suggestedSquatReps} sentadillas'),
                   VerticalDivider(
                     width: 1,
                     indent: 8,
                     endIndent: 8,
                     color: Color(0xFF666666),
                   ),
-                  _RoutineDose('6 lagartijas'),
+                  _RoutineDose('${level.suggestedPushUpReps} lagartijas'),
                   VerticalDivider(
                     width: 1,
                     indent: 8,
                     endIndent: 8,
                     color: Color(0xFF666666),
                   ),
-                  _RoutineDose('20 s de plancha'),
+                  _RoutineDose('${level.suggestedPlankSeconds} s de plancha'),
                 ],
               ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 3, 10, 10),
               child: _RoutineButton(
-                label: 'Empezar rutina',
-                onPressed: () => _showRoutine(context),
+                onPressed: () {
+                  onExerciseSelected?.call();
+                  context.push('/routine', extra: level);
+                },
               ),
             ),
           ],
@@ -229,9 +175,8 @@ class _RoutineCover extends StatelessWidget {
 }
 
 class _RoutineButton extends StatelessWidget {
-  const _RoutineButton({required this.label, required this.onPressed});
+  const _RoutineButton({required this.onPressed});
 
-  final String label;
   final VoidCallback onPressed;
 
   @override
@@ -245,8 +190,8 @@ class _RoutineButton extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
         textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
       ),
-      icon: const Icon(Icons.play_arrow_rounded, size: 25),
-      label: Text(label, textAlign: TextAlign.center),
+      icon: const Icon(Icons.play_arrow_rounded, size: 22),
+      label: const Text('Empezar rutina', textAlign: TextAlign.center),
     );
   }
 }

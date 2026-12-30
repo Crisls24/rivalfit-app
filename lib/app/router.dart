@@ -4,17 +4,19 @@ import 'package:go_router/go_router.dart';
 import 'package:rivalfit/core/deeplinks/deep_link.dart';
 import 'package:rivalfit/core/deeplinks/deep_link_parser.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_providers.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/recovery_controller.dart';
 import 'package:rivalfit/features/auth/presentation/pages/login_page.dart';
 import 'package:rivalfit/features/auth/presentation/pages/onboarding_page.dart';
 import 'package:rivalfit/features/auth/presentation/pages/recover_access_page.dart';
 import 'package:rivalfit/features/auth/presentation/pages/signup_page.dart';
+import 'package:rivalfit/features/exercise/domain/models/training_goal.dart';
 import 'package:rivalfit/features/exercise/domain/models/training_session.dart';
 import 'package:rivalfit/features/exercise/presentation/pages/coming_soon_page.dart';
 import 'package:rivalfit/features/exercise/presentation/pages/training_session_page.dart';
-import 'package:rivalfit/features/exercise/presentation/pages/cardio_session_page.dart';
 import 'package:rivalfit/features/home/presentation/pages/home_page.dart';
+import 'package:rivalfit/features/home/presentation/pages/full_body_routine_page.dart';
 import 'package:rivalfit/features/league/presentation/pages/league_join_page.dart';
 import 'package:rivalfit/features/league/presentation/pages/league_ranking_page.dart';
 import 'package:rivalfit/features/profile/presentation/pages/complete_profile_page.dart';
@@ -141,26 +143,38 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/home',
         name: 'home',
-        builder: (context, state) =>
-            HomePage(openLeague: state.uri.queryParameters['tab'] == 'league'),
+        builder: (context, state) => HomePage(
+          openLeague: state.uri.queryParameters['tab'] == 'league',
+          pushNotice: state.uri.queryParameters['notice'],
+        ),
       ),
       GoRoute(
-        path: '/session',
-        name: 'session',
-        builder: (context, state) => const TrainingSessionPage(),
+        path: '/routine',
+        name: 'full-body-routine',
+        builder: (context, state) => FullBodyRoutinePage(
+          level: switch (state.extra) {
+            final FitnessLevel level => level,
+            _ =>
+              ref.read(authControllerProvider).user?.fitnessLevel ??
+                  FitnessLevel.beginner,
+          },
+        ),
       ),
       GoRoute(
         path: '/exercise/:id',
         name: 'exercise',
         builder: (context, state) {
           final id = state.pathParameters['id'] ?? 'ejercicio';
-          if (id == 'cardio') return const CardioSessionPage();
           final movement = TrainingMovement.forId(id);
           if (movement != null) {
+            final level =
+                ref.read(authControllerProvider).user?.fitnessLevel ??
+                FitnessLevel.beginner;
             return TrainingSessionPage(
               key: ValueKey(movement),
               fromLeague: state.uri.queryParameters['from'] == 'league',
               movement: movement,
+              suggestedGoal: level.goalFor(movement),
             );
           }
           final title = id[0].toUpperCase() + id.substring(1);
@@ -226,10 +240,9 @@ String? _resolveRedirect(
   // 3) Con sesion: fuera de onboarding y de las pantallas de auth.
   if (isOnboarding || isAuthPage || isRecover) return '/home';
 
-  // 4) Perfil incompleto: forzar /complete-profile antes de /home (a menos
-  //    que el usuario eligio "Omitir" en esta sesion).
+  // 4) Perfil incompleto: forzar /complete-profile antes de /home.
   final profileComplete = auth.user?.isProfileComplete ?? false;
-  if (!profileComplete && !auth.profileSkippedThisSession) {
+  if (!profileComplete) {
     if (!isProfile(location)) return '/complete-profile';
     return null;
   }
