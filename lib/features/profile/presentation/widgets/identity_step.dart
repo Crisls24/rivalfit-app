@@ -3,24 +3,32 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
 
+import '../profile_alias.dart';
 import 'avatar_selector.dart';
 
-/// Paso 1 — Identidad.
-/// Avatar flotante con halo Volt + campo alias limpio + campo edad +
-/// preview de rival. Recibe todo su estado desde [CompleteProfilePage];
-/// no maneja estado propio.
+/// Paso 1 — Identidad en una sola pantalla: Rival Card interactiva (avatar +
+/// vista previa fusionadas) y tres campos compactos. Todo el estado viene de
+/// [CompleteProfilePage]; la tarjeta se actualiza en vivo al escribir.
 class IdentityStep extends StatelessWidget {
   final ImageProvider? avatarImage;
   final String initials;
   final bool uploading;
   final VoidCallback onPickAvatar;
+
   final TextEditingController nameController;
   final FocusNode nameFocusNode;
   final bool nameFocused;
-  final bool hasName;
-  final String alias;
   final VoidCallback onNameChanged;
   final VoidCallback onUnfocus;
+
+  final TextEditingController aliasController;
+  final FocusNode aliasFocusNode;
+  final bool aliasFocused;
+  final String aliasError;
+  final AliasAvailability aliasAvailability;
+  final VoidCallback onRetryAliasCheck;
+  final VoidCallback onAliasChanged;
+
   final TextEditingController ageController;
   final FocusNode ageFocusNode;
   final bool ageFocused;
@@ -37,10 +45,15 @@ class IdentityStep extends StatelessWidget {
     required this.nameController,
     required this.nameFocusNode,
     required this.nameFocused,
-    required this.hasName,
-    required this.alias,
     required this.onNameChanged,
     required this.onUnfocus,
+    required this.aliasController,
+    required this.aliasFocusNode,
+    required this.aliasFocused,
+    required this.aliasError,
+    required this.aliasAvailability,
+    required this.onRetryAliasCheck,
+    required this.onAliasChanged,
     required this.ageController,
     required this.ageFocusNode,
     required this.ageFocused,
@@ -51,153 +64,334 @@ class IdentityStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      physics: const ClampingScrollPhysics(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // ── Avatar flotante sobre disco volt ──
-          _AvatarHero(
-            image: avatarImage,
-            initials: initials,
-            uploading: uploading,
-            onTap: onPickAvatar,
-            compact: nameFocused || ageFocused,
-          )
-              .animate()
-              .fadeIn(duration: 300.ms, curve: Curves.easeOut)
-              .slideY(begin: 0.05, end: 0, duration: 320.ms),
-
-          const SizedBox(height: 14),
-
-          // ── Campo alias ──
-          _AliasField(
-            controller: nameController,
-            focusNode: nameFocusNode,
-            focused: nameFocused,
-            alias: alias,
-            hasName: hasName,
-            onChanged: onNameChanged,
-            onUnfocus: onUnfocus,
-          )
-              .animate(delay: 80.ms)
-              .fadeIn(duration: 280.ms, curve: Curves.easeOut)
-              .slideY(begin: 0.04, end: 0, duration: 300.ms),
-
-          const SizedBox(height: 12),
-
-          // ── Campo edad ──
-          _AgeField(
-            controller: ageController,
-            focusNode: ageFocusNode,
-            focused: ageFocused,
-            hasAge: hasAge,
-            onChanged: onAgeChanged,
-            onUnfocus: onAgeUnfocus,
-          )
-              .animate(delay: 140.ms)
-              .fadeIn(duration: 280.ms, curve: Curves.easeOut)
-              .slideY(begin: 0.04, end: 0, duration: 300.ms),
-
-          if (hasName) ...[
-            const SizedBox(height: 12),
-            _RivalPreview(image: avatarImage, initials: initials, alias: alias)
-                .animate(delay: 120.ms)
-                .fadeIn(duration: 260.ms, curve: Curves.easeOut)
-                .slideY(begin: 0.04, end: 0, duration: 280.ms),
-          ],
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _RivalCard(
+          image: avatarImage,
+          initials: initials,
+          uploading: uploading,
+          onTap: onPickAvatar,
+          name: nameController.text.trim(),
+          alias: aliasController.text.trim(),
+        )
+            .animate()
+            .fadeIn(duration: 260.ms, curve: Curves.easeOut)
+            .slideY(begin: 0.04, end: 0, duration: 280.ms),
+        const SizedBox(height: 12),
+        _NameField(
+          controller: nameController,
+          focusNode: nameFocusNode,
+          focused: nameFocused,
+          onChanged: onNameChanged,
+          onUnfocus: onUnfocus,
+        )
+            .animate(delay: 50.ms)
+            .fadeIn(duration: 240.ms, curve: Curves.easeOut),
+        const SizedBox(height: 9),
+        _AliasField(
+          controller: aliasController,
+          focusNode: aliasFocusNode,
+          focused: aliasFocused,
+          error: aliasError,
+          availability: aliasAvailability,
+          onRetry: onRetryAliasCheck,
+          onChanged: onAliasChanged,
+          onUnfocus: onUnfocus,
+        )
+            .animate(delay: 90.ms)
+            .fadeIn(duration: 240.ms, curve: Curves.easeOut),
+        const SizedBox(height: 9),
+        _AgeField(
+          controller: ageController,
+          focusNode: ageFocusNode,
+          focused: ageFocused,
+          hasAge: hasAge,
+          onChanged: onAgeChanged,
+          onUnfocus: onAgeUnfocus,
+        )
+            .animate(delay: 130.ms)
+            .fadeIn(duration: 240.ms, curve: Curves.easeOut),
+      ],
     );
   }
 }
 
-// ─────────────────────────────── Avatar Hero ───────────────────────────────
-
-class _AvatarHero extends StatelessWidget {
+class _RivalCard extends StatelessWidget {
   final ImageProvider? image;
   final String initials;
   final bool uploading;
   final VoidCallback onTap;
-  final bool compact;
+  final String name;
+  final String alias;
 
-  const _AvatarHero({
+  const _RivalCard({
     required this.image,
     required this.initials,
     required this.uploading,
     required this.onTap,
-    this.compact = false,
+    required this.name,
+    required this.alias,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(top: compact ? 4 : 0, bottom: compact ? 0 : 4),
-      child: Column(
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.subtleBorder),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Row(
         children: [
-          // Disco Volt detrás del avatar
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              Container(
-                width: 150,
-                height: 150,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      AppColors.volt.withValues(alpha: 0.22),
-                      AppColors.volt.withValues(alpha: 0.0),
-                    ],
+          AvatarSelector(
+            image: image,
+            initials: initials,
+            uploading: uploading,
+            onTap: onTap,
+            radius: 30,
+            initialsBackground: AppColors.volt.withValues(alpha: 0.28),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'ASÍ TE VERÁN TUS RIVALES',
+                  style: TextStyle(
+                    color: AppColors.grayMain.withValues(alpha: 0.75),
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.1,
                   ),
                 ),
-              ),
-              AvatarSelector(
-                image: image,
-                initials: initials,
-                uploading: uploading,
-                onTap: onTap,
-                radius: 58,
-              ),
-            ],
+                const SizedBox(height: 3),
+                Text(
+                  name.isEmpty ? 'Tu nombre' : name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.carbon,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                    height: 1.15,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  '@${alias.isEmpty ? 'tu_alias' : alias}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.grayMain,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
           ),
-          // En compacto (teclado abierto) se ocultan la línea y el texto
-          // para que el avatar no quede pegado al card de Alias.
-          if (!compact) ...[
-            const SizedBox(height: 12),
-            // Línea acento volt
-            Container(
-              width: 40,
-              height: 3,
-              decoration: BoxDecoration(
-                color: AppColors.volt,
-                borderRadius: BorderRadius.circular(2),
-              ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color: AppColors.volt,
+              borderRadius: BorderRadius.circular(8),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Toca para elegir tu foto',
+            child: const Text(
+              'RIVAL',
               style: TextStyle(
-                color: AppColors.grayMain.withValues(alpha: 0.75),
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+                color: Colors.black,
+                fontSize: 9,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1,
               ),
             ),
-          ],
+          ),
         ],
       ),
     );
   }
 }
 
-// ─────────────────────────────── Alias Field ───────────────────────────────
+class _CompactField extends StatelessWidget {
+  final String label;
+  final String? trailing;
+  final Color? trailingColor;
+  final VoidCallback? onTrailingTap;
+  final bool focused;
+  final bool error;
+  final Widget leading;
+  final Widget field;
+  final Widget? status;
+
+  const _CompactField({
+    required this.label,
+    this.trailing,
+    this.trailingColor,
+    this.onTrailingTap,
+    required this.focused,
+    this.error = false,
+    required this.leading,
+    required this.field,
+    this.status,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: error
+              ? AppColors.danger
+              : focused
+                  ? AppColors.carbon
+                  : AppColors.subtleBorder,
+          width: error || focused ? 1.6 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  color: error ? AppColors.danger : AppColors.carbon,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.1,
+                ),
+              ),
+              const Spacer(),
+              if (trailing != null)
+                GestureDetector(
+                  onTap: onTrailingTap,
+                  child: Text(
+                    trailing!,
+                    style: TextStyle(
+                      color: trailingColor ??
+                          AppColors.grayMain.withValues(alpha: 0.75),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              leading,
+              const SizedBox(width: 10),
+              Expanded(child: field),
+              if (status != null) ...[
+                const SizedBox(width: 6),
+                status!,
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Widget _fieldIcon(IconData icon, {bool error = false}) => Container(
+      width: 28,
+      height: 28,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: (error ? AppColors.danger : AppColors.carbon)
+            .withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Icon(
+        icon,
+        color: error ? AppColors.danger : AppColors.carbon,
+        size: 16,
+      ),
+    );
+
+class _NameField extends StatelessWidget {
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final bool focused;
+  final VoidCallback onChanged;
+  final VoidCallback onUnfocus;
+
+  const _NameField({
+    required this.controller,
+    required this.focusNode,
+    required this.focused,
+    required this.onChanged,
+    required this.onUnfocus,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _CompactField(
+      label: 'NOMBRE',
+      trailing: '${controller.text.length} / 25',
+      focused: focused,
+      leading: _fieldIcon(Icons.person_outline),
+      field: TextField(
+        controller: controller,
+        focusNode: focusNode,
+        textInputAction: TextInputAction.next,
+        maxLength: 25,
+        onChanged: (_) => onChanged(),
+        onTapOutside: (_) => onUnfocus(),
+        style: const TextStyle(
+          color: AppColors.carbon,
+          fontSize: 17,
+          fontWeight: FontWeight.w800,
+        ),
+        cursorColor: AppColors.carbon,
+        decoration: InputDecoration(
+          counterText: '',
+          hintText: 'Tu nombre',
+          hintStyle: TextStyle(
+            color: AppColors.carbon.withValues(alpha: 0.25),
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: EdgeInsets.zero,
+          isDense: true,
+        ),
+      ),
+    );
+  }
+}
 
 class _AliasField extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool focused;
-  final String alias;
-  final bool hasName;
+  final String error;
+  final AliasAvailability availability;
+  final VoidCallback onRetry;
   final VoidCallback onChanged;
   final VoidCallback onUnfocus;
 
@@ -205,159 +399,122 @@ class _AliasField extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.focused,
-    required this.alias,
-    required this.hasName,
+    required this.error,
+    required this.availability,
+    required this.onRetry,
     required this.onChanged,
     required this.onUnfocus,
   });
 
   @override
   Widget build(BuildContext context) {
-    final len = controller.text.length;
+    final taken = availability == AliasAvailability.taken;
+    final checkError = availability == AliasAvailability.error;
+    final hasFormatError = error.isNotEmpty && !taken;
+    final isError = taken || checkError || hasFormatError;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: focused ? AppColors.volt : AppColors.subtleBorder,
-          width: focused ? 2 : 1,
+    String? feedbackText;
+    Color? feedbackColor;
+    IconData? feedbackIcon;
+    if (taken) {
+      feedbackText = 'En uso';
+      feedbackColor = AppColors.danger;
+      feedbackIcon = Icons.error_outline_rounded;
+    } else if (hasFormatError) {
+      feedbackText = 'Inválido';
+      feedbackColor = AppColors.danger;
+      feedbackIcon = Icons.error_outline_rounded;
+    } else if (checkError) {
+      feedbackText = 'Reintentar';
+      feedbackColor = AppColors.danger;
+      feedbackIcon = Icons.refresh_rounded;
+    } else if (availability == AliasAvailability.available) {
+      feedbackText = 'Disponible';
+      feedbackColor = AppColors.success;
+      feedbackIcon = Icons.check_circle_rounded;
+    }
+
+    return _CompactField(
+      label: '@USUARIO',
+      trailing: '${controller.text.length} / 30',
+      focused: focused,
+      error: isError,
+      onTrailingTap: checkError ? onRetry : null,
+      leading: Container(
+        width: 28,
+        height: 28,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.carbon.withValues(alpha: 0.07),
+          borderRadius: BorderRadius.circular(9),
         ),
-        boxShadow: focused
-            ? [
-                BoxShadow(
-                  color: AppColors.volt.withValues(alpha: 0.20),
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
-                ),
-              ]
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+        child: const Text(
+          '@',
+          style: TextStyle(
+            color: AppColors.carbon,
+            fontSize: 16,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
       ),
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              // Tag "ALIAS"
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppColors.volt.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  'ALIAS',
-                  style: TextStyle(
-                    color: AppColors.carbon,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.3,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              Text(
-                '$len / 25',
-                style: TextStyle(
-                  color: AppColors.grayMain.withValues(alpha: 0.7),
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              // @  badge
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.carbon.withValues(alpha: 0.07),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Text(
-                  '@',
-                  style: TextStyle(
-                    color: AppColors.carbon,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  textInputAction: TextInputAction.done,
-                  maxLength: 25,
-                  onChanged: (_) => onChanged(),
-                  onTapOutside: (_) => onUnfocus(),
-                  style: const TextStyle(
-                    color: AppColors.carbon,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.2,
-                  ),
-                  cursorColor: AppColors.volt,
-                  decoration: InputDecoration(
-                    counterText: '',
-                    hintText: 'Tu alias',
-                    hintStyle: TextStyle(
-                      color: AppColors.carbon.withValues(alpha: 0.22),
-                      fontSize: 19,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        if (hasName) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(
-                  Icons.people_alt_outlined,
-                  size: 12,
-                  color: AppColors.grayMain.withValues(alpha: 0.7),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'Se mostrará como @$alias',
-                  style: TextStyle(
-                    color: AppColors.grayMain.withValues(alpha: 0.8),
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ],
+      field: TextField(
+        controller: controller,
+        focusNode: focusNode,
+        textInputAction: TextInputAction.next,
+        maxLength: 30,
+        inputFormatters: [
+          FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9_]')),
         ],
+        onChanged: (_) => onChanged(),
+        onTapOutside: (_) => onUnfocus(),
+        style: const TextStyle(
+          color: AppColors.carbon,
+          fontSize: 17,
+          fontWeight: FontWeight.w800,
+        ),
+        cursorColor: AppColors.carbon,
+        decoration: InputDecoration(
+          counterText: '',
+          hintText: 'tu_alias',
+          hintStyle: TextStyle(
+            color: AppColors.carbon.withValues(alpha: 0.25),
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: EdgeInsets.zero,
+          isDense: true,
+        ),
       ),
+      status: feedbackText == null
+          ? null
+          : GestureDetector(
+              onTap: checkError ? onRetry : null,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    feedbackIcon,
+                    size: 13,
+                    color: feedbackColor,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    feedbackText,
+                    style: TextStyle(
+                      color: feedbackColor,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 }
-
-// ─────────────────────────────── Age Field ──────────────────────────────────
 
 class _AgeField extends StatelessWidget {
   final TextEditingController controller;
@@ -381,253 +538,42 @@ class _AgeField extends StatelessWidget {
     final hasText = controller.text.trim().isNotEmpty;
     final error = hasText && !hasAge;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: error
-              ? AppColors.danger
-              : focused
-                  ? AppColors.volt
-                  : AppColors.subtleBorder,
-          width: error || focused ? 2 : 1,
+    return _CompactField(
+      label: 'EDAD',
+      trailing: error ? 'Ingresa 13+' : 'Requerido (13+) • Privado',
+      trailingColor: error ? AppColors.danger : null,
+      focused: focused,
+      error: error,
+      leading: _fieldIcon(Icons.cake_outlined, error: error),
+      field: TextField(
+        controller: controller,
+        focusNode: focusNode,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.done,
+        maxLength: 3,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        onChanged: (_) => onChanged(),
+        onTapOutside: (_) => onUnfocus(),
+        style: const TextStyle(
+          color: AppColors.carbon,
+          fontSize: 17,
+          fontWeight: FontWeight.w800,
         ),
-        boxShadow: focused
-            ? [
-                BoxShadow(
-                  color: AppColors.volt.withValues(alpha: 0.20),
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
-                ),
-              ]
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-      ),
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              // Tag "EDAD"
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppColors.volt.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  'EDAD',
-                  style: TextStyle(
-                    color: AppColors.carbon,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.3,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              if (hasText)
-                Text(
-                  '${controller.text.trim()} años',
-                  style: TextStyle(
-                    color: AppColors.grayMain.withValues(alpha: 0.7),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-            ],
+        cursorColor: AppColors.carbon,
+        decoration: InputDecoration(
+          counterText: '',
+          hintText: 'Tu edad',
+          hintStyle: TextStyle(
+            color: AppColors.carbon.withValues(alpha: 0.25),
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
           ),
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              // Ícono de edad
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.carbon.withValues(alpha: 0.07),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  error ? Icons.error_outline : Icons.cake_outlined,
-                  color: error ? AppColors.danger : AppColors.carbon,
-                  size: 17,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.done,
-                  maxLength: 2,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                  ],
-                  onChanged: (_) => onChanged(),
-                  onTapOutside: (_) => onUnfocus(),
-                  style: const TextStyle(
-                    color: AppColors.carbon,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.2,
-                  ),
-                  cursorColor: AppColors.volt,
-                  decoration: InputDecoration(
-                    counterText: '',
-                    hintText: 'Tu edad',
-                    hintStyle: TextStyle(
-                      color: AppColors.carbon.withValues(alpha: 0.22),
-                      fontSize: 19,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Icon(
-                error ? Icons.info_outline : Icons.shield_outlined,
-                size: 12,
-                color: error
-                    ? AppColors.danger
-                    : AppColors.grayMain.withValues(alpha: 0.7),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  error
-                      ? 'La edad debe estar entre 13 y 99 años'
-                      : 'Solo visible para tus rivales en la ficha',
-                  style: TextStyle(
-                    color: error
-                        ? AppColors.danger
-                        : AppColors.grayMain.withValues(alpha: 0.8),
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────── Rival Preview ─────────────────────────────
-
-class _RivalPreview extends StatelessWidget {
-  final ImageProvider? image;
-  final String initials;
-  final String alias;
-
-  const _RivalPreview({
-    required this.image,
-    required this.initials,
-    required this.alias,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFBFBFA),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.subtleBorder),
-      ),
-      child: Row(
-        children: [
-          // Mini avatar
-          Container(
-            width: 40,
-            height: 40,
-            clipBehavior: Clip.antiAlias,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              color: AppColors.avatarBackground,
-            ),
-            child: image != null
-                ? Image(image: image!, fit: BoxFit.cover, width: 40, height: 40)
-                : Center(
-                    child: Text(
-                      initials,
-                      style: const TextStyle(
-                        color: AppColors.carbon,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'ASÍ TE VERÁN TUS RIVALES',
-                  style: TextStyle(
-                    color: AppColors.grayMain.withValues(alpha: 0.8),
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '@$alias',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.carbon,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // Volt badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.volt,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Text(
-              'RIVAL',
-              style: TextStyle(
-                color: Colors.black,
-                fontSize: 9,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1,
-              ),
-            ),
-          ),
-        ],
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: EdgeInsets.zero,
+          isDense: true,
+        ),
       ),
     );
   }

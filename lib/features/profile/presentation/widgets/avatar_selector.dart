@@ -9,6 +9,7 @@ class AvatarSelector extends StatelessWidget {
   final bool uploading;
   final VoidCallback onTap;
   final double radius;
+  final Color initialsBackground;
 
   const AvatarSelector({
     super.key,
@@ -17,6 +18,7 @@ class AvatarSelector extends StatelessWidget {
     required this.uploading,
     required this.onTap,
     this.radius = 54,
+    this.initialsBackground = AppColors.avatarBackground,
   });
 
   @override
@@ -48,7 +50,7 @@ class AvatarSelector extends StatelessWidget {
             ),
             child: CircleAvatar(
               radius: radius,
-              backgroundColor: AppColors.avatarBackground,
+              backgroundColor: initialsBackground,
               backgroundImage: image,
               child: image == null
                   ? Text(

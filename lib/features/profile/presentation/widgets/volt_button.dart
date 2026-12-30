@@ -80,7 +80,7 @@ class VoltButton extends StatelessWidget {
                           Icon(
                             icon,
                             size: 18,
-                            color: iconColor ?? contentColor,
+                            color: enabled ? iconColor ?? contentColor : contentColor,
                           ),
                         ],
                       ],

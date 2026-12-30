@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -8,21 +9,15 @@ import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 
+import '../../domain/body_limits.dart';
+import '../profile_alias.dart';
+import '../profile_welcome.dart';
+import '../weight_history.dart';
 import '../widgets/identity_step.dart';
 import '../widgets/metrics_step.dart';
-import '../widgets/rank_step.dart';
 import '../widgets/step_indicator.dart';
 import '../widgets/volt_button.dart';
 
-/// Onboarding de perfil en 3 pasos — "Forja tu perfil".
-///
-/// Rediseño "Card Flotante Plana":
-///   • Fondo arena con textura dot-grid sutil.
-///   • StepIndicator numerado (01/02/03) con burbujas animadas.
-///   • Header con número de paso en ghosting + título bold.
-///   • Cada paso vive en su propio widget (identity / metrics / rank).
-///
-/// Toda la lógica de estado, subida y navegación se mantiene intacta.
 class CompleteProfilePage extends ConsumerStatefulWidget {
   const CompleteProfilePage({super.key});
 
@@ -32,58 +27,74 @@ class CompleteProfilePage extends ConsumerStatefulWidget {
 }
 
 class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
-  // ─────────────────────── Estado ───────────────────────
   final _nameController = TextEditingController();
   final _nameFocusNode = FocusNode();
   bool _nameFocused = false;
+
+  final _aliasController = TextEditingController();
+  final _aliasFocusNode = FocusNode();
+  bool _aliasFocused = false;
+  bool _aliasTouched = false;
+  String? _debouncedAlias;
+  Timer? _aliasDebounce;
 
   final _ageController = TextEditingController();
   final _ageFocusNode = FocusNode();
   bool _ageFocused = false;
 
   int _step = 1;
-  FitnessLevel? _fitnessLevel;
-  double _weightKg = 70;
-  int _heightCm = 170;
+  final _weightController = TextEditingController();
+  final _heightController = TextEditingController();
+  FitnessLevel _fitnessLevel = FitnessLevel.beginner;
 
   Uint8List? _avatarBytes;
   String? _avatarUrl;
   bool _uploadingAvatar = false;
   bool _saving = false;
-
-  // ─────────────────────── Init / Dispose ───────────────────────
+  AliasAvailability _aliasAvailability = AliasAvailability.checking;
 
   @override
   void initState() {
     super.initState();
-    _nameController.text =
-        ref.read(authControllerProvider).user?.displayName ?? '';
-    _nameFocusNode.addListener(_onNameFocusChange);
-    _ageFocusNode.addListener(_onAgeFocusChange);
+    final user = ref.read(authControllerProvider).user;
+    _nameController.text = user?.displayName ?? '';
+    _aliasController.text = user?.alias ?? _suggestAlias(_nameController.text);
+    _fitnessLevel = user?.fitnessLevel ?? FitnessLevel.beginner;
+    _debouncedAlias = normalizeProfileAlias(_aliasController.text);
+    _nameFocusNode.addListener(_onFocusChange);
+    _aliasFocusNode.addListener(_onFocusChange);
+    _ageFocusNode.addListener(_onFocusChange);
   }
 
-  void _onNameFocusChange() {
-    final focused = _nameFocusNode.hasFocus;
-    if (focused != _nameFocused) setState(() => _nameFocused = focused);
-  }
-
-  void _onAgeFocusChange() {
-    final focused = _ageFocusNode.hasFocus;
-    if (focused != _ageFocused) setState(() => _ageFocused = focused);
+  void _onFocusChange() {
+    final name = _nameFocusNode.hasFocus;
+    final alias = _aliasFocusNode.hasFocus;
+    final age = _ageFocusNode.hasFocus;
+    if (name != _nameFocused || alias != _aliasFocused || age != _ageFocused) {
+      setState(() {
+        _nameFocused = name;
+        _aliasFocused = alias;
+        _ageFocused = age;
+      });
+    }
   }
 
   @override
   void dispose() {
-    _nameFocusNode.removeListener(_onNameFocusChange);
+    _aliasDebounce?.cancel();
+    _nameFocusNode.removeListener(_onFocusChange);
+    _aliasFocusNode.removeListener(_onFocusChange);
+    _ageFocusNode.removeListener(_onFocusChange);
     _nameFocusNode.dispose();
-    _nameController.dispose();
-    _ageFocusNode.removeListener(_onAgeFocusChange);
+    _aliasFocusNode.dispose();
     _ageFocusNode.dispose();
+    _nameController.dispose();
+    _aliasController.dispose();
     _ageController.dispose();
+    _weightController.dispose();
+    _heightController.dispose();
     super.dispose();
   }
-
-  // ─────────────────────── Computed ───────────────────────
 
   bool get _fetching {
     final state = ref.read(authControllerProvider);
@@ -92,26 +103,42 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
         state.user == null;
   }
 
-  bool get _hasName => _nameController.text.trim().isNotEmpty;
+  bool get _hasName {
+    final name = _nameController.text.trim();
+    return name.isNotEmpty && name.length <= 25;
+  }
 
   int? get _age => int.tryParse(_ageController.text.trim());
-
   bool get _hasValidAge {
     final age = _age;
-    return age != null && age >= 13 && age <= 99;
+    return age != null && age >= 13 && age <= 120;
   }
 
-  String get _alias {
-    final name = _nameController.text.trim().toLowerCase();
-    return name.replaceAll(RegExp(r'\s+'), '');
-  }
+  String get _alias => normalizeProfileAlias(
+    _aliasController.text.isEmpty
+        ? _nameController.text
+        : _aliasController.text,
+  );
 
-  Color get _accent => switch (_fitnessLevel) {
-        FitnessLevel.beginner => AppColors.volt,
-        FitnessLevel.intermediate => AppColors.intermediateOrange,
-        FitnessLevel.advanced => AppColors.advancedCoral,
-        null => AppColors.volt,
-      };
+  String? get _aliasFormatError =>
+      _hasName ? validateProfileAlias(_alias) : null;
+
+  bool get _step1Valid =>
+      _hasName &&
+      _hasValidAge &&
+      _aliasFormatError == null &&
+      _aliasAvailability == AliasAvailability.available;
+
+  bool get _measuresValid =>
+      BodyLimits.optionalWeightError(_weightController.text) == null &&
+      BodyLimits.optionalHeightError(_heightController.text) == null;
+
+  static String _suggestAlias(String name) {
+    final cleaned = normalizeProfileAlias(name)
+        .replaceAll(RegExp(r'[^a-z0-9_]'), '');
+    if (cleaned.length < 3) return '';
+    return cleaned.length > 30 ? cleaned.substring(0, 30) : cleaned;
+  }
 
   String get _initials {
     final name = _nameController.text.trim();
@@ -124,18 +151,33 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
   ImageProvider? _avatarProvider() {
     if (_avatarBytes != null) return MemoryImage(_avatarBytes!);
     final photo = ref.read(authControllerProvider).user?.photoUrl;
-    if (photo != null) return NetworkImage(photo);
+    if (photo != null && photo.isNotEmpty) return NetworkImage(photo);
     return null;
   }
 
-  // ─────────────────────── Acciones ───────────────────────
-
   void _goTo(int step) => setState(() => _step = step);
 
-  Future<void> _handleSkip() async {
-    await ref.read(authControllerProvider.notifier).skipProfile();
-    if (!mounted) return;
-    context.go('/home');
+  void _scheduleAliasCheck() {
+    _aliasDebounce?.cancel();
+    final alias = normalizeProfileAlias(_aliasController.text);
+    if (validateProfileAlias(alias) != null) {
+      if (_debouncedAlias != alias) {
+        setState(() => _debouncedAlias = alias);
+      }
+      return;
+    }
+    _aliasDebounce = Timer(const Duration(milliseconds: 450), () {
+      if (!mounted) return;
+      setState(() => _debouncedAlias = alias);
+    });
+  }
+
+  void _retryAliasCheck() {
+    _aliasDebounce?.cancel();
+    setState(() {
+      _debouncedAlias = normalizeProfileAlias(_aliasController.text);
+    });
+    ref.invalidate(aliasAvailabilityProvider);
   }
 
   Future<void> _pickAvatar() async {
@@ -146,25 +188,20 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
       imageQuality: 85,
     );
     if (file == null || !mounted) return;
-
     final bytes = await file.readAsBytes();
     if (!mounted) return;
-
     setState(() {
       _avatarBytes = bytes;
       _uploadingAvatar = true;
     });
-
     final result = await ref
         .read(authControllerProvider.notifier)
         .uploadAvatar(bytes: bytes, fileName: file.name);
-
     if (!mounted) return;
     setState(() {
       _uploadingAvatar = false;
       if (result.url != null) _avatarUrl = result.url;
     });
-
     if (result.url != null) {
       _showSnack('Foto de perfil actualizada', bg: AppColors.success);
     } else {
@@ -174,29 +211,78 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
     }
   }
 
-  Future<void> _handleSave() async {
+  Future<void> _handleContinue() async {
     FocusScope.of(context).unfocus();
+    if (_step1Valid) _goTo(2);
+  }
 
+  Future<void> _handleFinish({bool omitMeasures = false}) async {
+    if (_saving) return;
+    FocusScope.of(context).unfocus();
+    if (!_step1Valid) {
+      _goTo(1);
+      return;
+    }
+    if (!omitMeasures && !_measuresValid) return;
     setState(() => _saving = true);
     final notifier = ref.read(authControllerProvider.notifier);
+    final userId = ref.read(authControllerProvider).user?.id;
+    final weight = omitMeasures
+        ? null
+        : BodyLimits.parseWeight(_weightController.text);
+    final height = omitMeasures
+        ? null
+        : BodyLimits.parseHeight(_heightController.text);
+    if (weight != null) {
+      try {
+        if (userId == null) throw StateError('Sin sesión activa');
+        await saveInitialWeight(userId, weight);
+      } on Exception {
+        if (!mounted) return;
+        setState(() => _saving = false);
+        _showSnack(
+          'No se pudo guardar tu peso. Inténtalo de nuevo.',
+          bg: AppColors.danger,
+        );
+        return;
+      } on StateError {
+        if (!mounted) return;
+        setState(() => _saving = false);
+        _showSnack(
+          'Tu sesión cambió. Vuelve a iniciar sesión.',
+          bg: AppColors.danger,
+        );
+        return;
+      }
+    }
+    if (!mounted) return;
+    if (userId == null || ref.read(authControllerProvider).user?.id != userId) {
+      setState(() => _saving = false);
+      _showSnack(
+        'Tu sesión cambió. Vuelve a iniciar sesión.',
+        bg: AppColors.danger,
+      );
+      return;
+    }
+    ref.read(newProfileWelcomeProvider.notifier).state = userId;
     await notifier.completeProfile(
       displayName: _nameController.text.trim(),
-      fitnessLevel: _fitnessLevel!,
-      weightKg: _weightKg,
-      heightCm: _heightCm,
+      ageYears: _age!,
+      alias: _alias,
+      fitnessLevel: _fitnessLevel,
+      weightKg: weight,
+      heightCm: height,
       avatarUrl: _avatarUrl,
     );
     if (!mounted) return;
-
     final state = ref.read(authControllerProvider);
-    setState(() => _saving = false);
-
     if (state.status == AuthStatus.authenticated &&
         state.user?.isProfileComplete == true) {
-      _showSnack('Perfil completado. Bienvenido a RivalFit!',
-          bg: AppColors.success);
+      setState(() => _saving = false);
       context.go('/home');
     } else {
+      ref.read(newProfileWelcomeProvider.notifier).state = null;
+      setState(() => _saving = false);
       _showSnack(
         state.errorMessage ?? 'Error al guardar el perfil',
         bg: AppColors.danger,
@@ -218,130 +304,78 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
       );
   }
 
-  // ─────────────────────── Build ───────────────────────
-
   @override
   Widget build(BuildContext context) {
-    // watch dispara rebuild cuando el estado de auth cambia
-    // (ej. loading → authenticated) para que _fetching se recalcule.
-    ref.watch(authControllerProvider);
+    final auth = ref.watch(authControllerProvider);
+    final aliasAsync = ref.watch(
+      aliasAvailabilityProvider((
+        alias: _debouncedAlias ?? '',
+        userId: auth.user?.id,
+      )),
+    );
+    final normalizedAlias = normalizeProfileAlias(_alias);
+    _aliasAvailability = _aliasFormatError != null
+        ? AliasAvailability.checking
+        : _debouncedAlias != normalizedAlias || aliasAsync.isLoading
+        ? AliasAvailability.checking
+        : aliasAsync.valueOrNull ?? AliasAvailability.checking;
+
     return PopScope(
-      canPop: _step == 1,
+      canPop: !_saving && _step == 1,
       onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
+        if (didPop || _saving) return;
         if (_step > 1) _goTo(_step - 1);
       },
       child: Scaffold(
-      backgroundColor: AppColors.iceBackground,
-      resizeToAvoidBottomInset: true,
-      body: _fetching
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.volt),
-            )
-          : Stack(
-              fit: StackFit.expand,
-              children: [
-                // Fondo limpio con gradiente extremadamente sutil
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Colors.white, AppColors.iceBackground],
-                    ),
+        backgroundColor: Colors.white,
+        resizeToAvoidBottomInset: true,
+        body: _fetching
+            ? const Center(
+                child: CircularProgressIndicator(color: AppColors.volt),
+              )
+            : SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_step == 2) _buildTopBar(),
+                      StepIndicator(
+                        currentStep: _step,
+                        accent: AppColors.volt,
+                        totalSteps: 2,
+                      ),
+                      const SizedBox(height: 14),
+                      _buildStepHeader(),
+                      const SizedBox(height: 14),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          physics: const ClampingScrollPhysics(),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          child: _buildStepContent(),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _buildCta(),
+                    ],
                   ),
                 ),
-                SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildTopBar(),
-                        const SizedBox(height: 10),
-
-                        // Stepper numerado (tap para ir al paso)
-                        StepIndicator(
-                          currentStep: _step,
-                          accent: _accent,
-                          onStepTap: (step) => _goTo(step),
-                        ),
-                        SizedBox(height: _step > 1 ? 28 : 16),
-
-                        // Header con número ghost + título
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 240),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
-                          transitionBuilder: (child, anim) => FadeTransition(
-                            opacity: CurvedAnimation(
-                              parent: anim,
-                              curve: Curves.easeOut,
-                            ),
-                            child: child,
-                          ),
-                          child: KeyedSubtree(
-                            key: ValueKey('h$_step'),
-                            child: _buildStepHeader(),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-
-                        // Contenido del paso
-                        Expanded(
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 300),
-                            switchInCurve: Curves.easeOutCubic,
-                            switchOutCurve: Curves.easeInCubic,
-                            transitionBuilder: (child, anim) {
-                              final curved = CurvedAnimation(
-                                parent: anim,
-                                curve: Curves.easeOutCubic,
-                              );
-                              return FadeTransition(
-                                opacity: curved,
-                                child: SlideTransition(
-                                  position: Tween<Offset>(
-                                    begin: const Offset(0.04, 0.03),
-                                    end: Offset.zero,
-                                  ).animate(curved),
-                                  child: child,
-                                ),
-                              );
-                            },
-                            child: KeyedSubtree(
-                              key: ValueKey(_step),
-                              child: _buildStepContent(),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // CTA
-                        _buildCta(),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
       ),
     );
   }
 
-  // ─────────────────────── Header ───────────────────────
-
-  /// Número de paso en ghosting grande (02) + título bold + subtítulo.
   Widget _buildStepHeader() {
-    const headers = [
-      ('Identidad de combate', 'Elige el alias y el avatar con el que te verán.'),
-      ('Tus métricas\nbase', 'Estos datos se requieren para ajustarnos a ti.'),
-      ('Define tu rango', 'Elige el nivel que mejor representa tu punto de partida.'),
-    ];
-    final (title, subtitle) = headers[_step - 1];
-
+    final (title, subtitle) = _step == 1
+        ? ('Tu identidad', 'Configura cómo te verán en la liga.')
+        : (
+            'Tu punto de partida',
+            'El peso inicia tu historial y ayuda a estimar las calorías. Puedes dejar las medidas en blanco.',
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           title,
@@ -353,93 +387,98 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
             letterSpacing: -0.3,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 5),
         Text(
           subtitle,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: AppColors.grayMain.withValues(alpha: 0.9),
-            fontSize: 13,
-            height: 1.4,
+            fontSize: 12.5,
+            height: 1.35,
+            fontWeight: FontWeight.w500,
           ),
         ),
       ],
     );
   }
 
-  // ─────────────────────── Contenido por paso ───────────────────────
-
   Widget _buildStepContent() => switch (_step) {
-        1 => IdentityStep(
-            avatarImage: _avatarProvider(),
-            initials: _initials,
-            uploading: _uploadingAvatar,
-            onPickAvatar: _pickAvatar,
-            nameController: _nameController,
-            nameFocusNode: _nameFocusNode,
-            nameFocused: _nameFocused,
-            hasName: _hasName,
-            alias: _alias,
-            onNameChanged: () => setState(() {}),
-            onUnfocus: () => FocusScope.of(context).unfocus(),
-            ageController: _ageController,
-            ageFocusNode: _ageFocusNode,
-            ageFocused: _ageFocused,
-            hasAge: _hasValidAge,
-            onAgeChanged: () => setState(() {}),
-            onAgeUnfocus: () => FocusScope.of(context).unfocus(),
-          ),
-        2 => MetricsStep(
-            weightKg: _weightKg,
-            heightCm: _heightCm,
-            onWeightChanged: (v) => setState(() => _weightKg = v),
-            onHeightChanged: (v) => setState(() => _heightCm = v),
-          ),
-        _ => RankStep(
-            selectedLevel: _fitnessLevel,
-            onLevelSelected: (level) => setState(() => _fitnessLevel = level),
-          ),
-      };
-
-  // ─────────────────────── Top bar ───────────────────────
+    1 => IdentityStep(
+      avatarImage: _avatarProvider(),
+      initials: _initials,
+      uploading: _uploadingAvatar,
+      onPickAvatar: _pickAvatar,
+      nameController: _nameController,
+      nameFocusNode: _nameFocusNode,
+      nameFocused: _nameFocused,
+      onNameChanged: () {
+        if (!_aliasTouched) {
+          final suggested = _suggestAlias(_nameController.text);
+          if (suggested.isNotEmpty) _aliasController.text = suggested;
+        }
+        _scheduleAliasCheck();
+        setState(() {});
+      },
+      onUnfocus: () => FocusScope.of(context).unfocus(),
+      aliasController: _aliasController,
+      aliasFocusNode: _aliasFocusNode,
+      aliasFocused: _aliasFocused,
+      aliasError: _aliasFormatError ?? '',
+      aliasAvailability: _aliasAvailability,
+      onRetryAliasCheck: _retryAliasCheck,
+      onAliasChanged: () {
+        _aliasTouched = true;
+        _scheduleAliasCheck();
+        setState(() {});
+      },
+      ageController: _ageController,
+      ageFocusNode: _ageFocusNode,
+      ageFocused: _ageFocused,
+      hasAge: _hasValidAge,
+      onAgeChanged: () => setState(() {}),
+      onAgeUnfocus: () => FocusScope.of(context).unfocus(),
+    ),
+    _ => MetricsStep(
+      weightController: _weightController,
+      heightController: _heightController,
+      enabled: !_saving,
+      fitnessLevel: _fitnessLevel,
+      onMeasuresChanged: () => setState(() {}),
+      onFitnessLevelChanged: (level) {
+        if (!_saving) setState(() => _fitnessLevel = level);
+      },
+    ),
+  };
 
   Widget _buildTopBar() {
-    return Row(
-      children: [
-        const Spacer(),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.subtleBorder),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: _saving ? null : () => _goTo(1),
+            icon: const Icon(Icons.arrow_back_rounded, color: AppColors.carbon),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
           ),
-          child: TextButton(
-            onPressed: _handleSkip,
+          const Spacer(),
+          TextButton(
+            onPressed: _saving ? null : () => _handleFinish(omitMeasures: true),
             style: TextButton.styleFrom(
               foregroundColor: AppColors.grayMain,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               minimumSize: Size.zero,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             child: const Text(
-              'Omitir',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              'Continuar sin medidas',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
-
-  // ─────────────────────── CTA ───────────────────────
 
   Widget _buildCta() {
     if (_step == 1) {
@@ -447,27 +486,19 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
         text: 'Continuar',
         backgroundColor: AppColors.carbon,
         textColor: Colors.white,
-        icon: Icons.arrow_forward,
-        onPressed: (_hasName && _hasValidAge) ? () => _goTo(2) : null,
-      );
-    }
-    if (_step == 2) {
-      return VoltButton(
-        text: 'Continuar',
-        backgroundColor: AppColors.carbon,
-        textColor: Colors.white,
-        icon: Icons.arrow_forward,
-        onPressed: () => _goTo(3),
+        icon: Icons.arrow_forward_rounded,
+        iconColor: AppColors.volt,
+        onPressed: _step1Valid ? _handleContinue : null,
       );
     }
     return VoltButton(
-      text: 'Entrar a la Liga',
+      text: 'Entrar a RivalFit',
       backgroundColor: AppColors.carbon,
       textColor: Colors.white,
-      icon: Icons.arrow_forward,
+      icon: Icons.arrow_forward_rounded,
       iconColor: AppColors.volt,
       isLoading: _saving,
-      onPressed: _fitnessLevel != null ? _handleSave : null,
+      onPressed: _measuresValid ? () => _handleFinish() : null,
     );
   }
 }

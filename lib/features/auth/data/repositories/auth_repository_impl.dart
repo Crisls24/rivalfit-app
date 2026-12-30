@@ -180,18 +180,23 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<({domain.User? user, Failure? error})> completeProfile({
     required String displayName,
-    required domain.FitnessLevel fitnessLevel,
-    required double weightKg,
-    required int heightCm,
+    required int ageYears,
+    String? alias,
+    domain.FitnessLevel? fitnessLevel,
+    double? weightKg,
+    int? heightCm,
     String? avatarUrl,
   }) async {
     try {
       await dataSource.updateUserMetadata({
         'display_name': displayName,
-        'fitness_level': fitnessLevel.storageValue,
-        'weight_kg': weightKg,
-        'height_cm': heightCm,
+        'age_years': ageYears,
         'is_profile_complete': true,
+        'alias': ?alias,
+        'fitness_level':
+            (fitnessLevel ?? domain.FitnessLevel.beginner).storageValue,
+        'weight_kg': ?weightKg,
+        'height_cm': ?heightCm,
         'avatar_url': ?avatarUrl,
       });
       final user = _mapUser(dataSource.getCurrentSupabaseUser());
@@ -204,25 +209,21 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
-  Future<domain.User?> updateProfile({
+  Future<({domain.User? user, Failure? error})> updateProfile({
     required String displayName,
     String? alias,
+    domain.FitnessLevel? fitnessLevel,
     int? heightCm,
     String? avatarUrl,
   }) async {
-    await dataSource.updateUserMetadata({
-      'display_name': displayName,
-      'alias': ?alias,
-      'height_cm': ?heightCm,
-      'avatar_url': ?avatarUrl,
-    });
-    return _mapUser(dataSource.getCurrentSupabaseUser());
-  }
-
-  @override
-  Future<({domain.User? user, Failure? error})> skipProfile() async {
     try {
-      await dataSource.updateUserMetadata({'is_profile_complete': false});
+      await dataSource.updateUserMetadata({
+        'display_name': displayName,
+        'alias': ?alias,
+        'fitness_level': ?fitnessLevel?.storageValue,
+        'height_cm': ?heightCm,
+        'avatar_url': ?avatarUrl,
+      });
       final user = _mapUser(dataSource.getCurrentSupabaseUser());
       return (user: user, error: null);
     } on supabase.AuthException catch (e) {
@@ -252,14 +253,22 @@ class AuthRepositoryImpl implements AuthRepository {
 
   domain.User? _mapUser(supabase.User? sbUser) {
     if (sbUser == null) return null;
-    final metadata = sbUser.userMetadata ?? {};
+    final metadata = sbUser.userMetadata ?? <String, dynamic>{};
+    final photoUrl = (metadata['avatar_url'] ?? metadata['picture']) as String?;
+    final displayName =
+        (metadata['display_name'] as String?)?.trim().isNotEmpty == true
+        ? (metadata['display_name'] as String).trim()
+        : ((metadata['full_name'] ?? metadata['name']) as String?)?.trim()
+                  .isNotEmpty ==
+              true
+          ? ((metadata['full_name'] ?? metadata['name']) as String).trim()
+          : (sbUser.email?.split('@').first ?? '');
     return domain.User(
       id: sbUser.id,
-      displayName:
-          metadata['display_name'] ?? sbUser.email?.split('@').first ?? '',
+      displayName: displayName,
       email: sbUser.email ?? '',
       alias: metadata['alias'] as String?,
-      photoUrl: metadata['avatar_url'],
+      photoUrl: photoUrl?.isEmpty == true ? null : photoUrl,
       authProvider: _mapProvider(sbUser.appMetadata['provider']),
       createdAt: DateTime.parse(sbUser.createdAt),
       isProfileComplete: metadata['is_profile_complete'] == true,
@@ -268,6 +277,7 @@ class AuthRepositoryImpl implements AuthRepository {
       ),
       weightKg: (metadata['weight_kg'] as num?)?.toDouble(),
       heightCm: (metadata['height_cm'] as num?)?.toInt(),
+      ageYears: (metadata['age_years'] as num?)?.toInt(),
     );
   }
 
