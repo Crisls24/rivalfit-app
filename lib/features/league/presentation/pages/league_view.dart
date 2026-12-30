@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:rivalfit/features/league/presentation/controllers/league_controller.dart';
 import 'package:rivalfit/features/league/presentation/controllers/league_providers.dart';
 import 'package:rivalfit/features/league/presentation/widgets/league_card.dart';
@@ -17,20 +18,39 @@ class LeagueView extends ConsumerStatefulWidget {
 }
 
 class _LeagueViewState extends ConsumerState<LeagueView> {
+  bool? _visible;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _init());
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    final reopened = visible && _visible == false;
+    _visible = visible;
+    if (reopened) _loadAfterFrame();
+  }
+
+  /// Providers cannot be changed while the tree is being built.
+  void _loadAfterFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(leagueControllerProvider.notifier).load();
+    });
+  }
+
   void _init() {
+    if (!mounted) return;
     // Invitacion recibida por deep link sin sesion: tras autenticarse la app
     // consume el codigo pendiente y abre la pagina de invitacion.
     final pending = ref
         .read(leagueControllerProvider.notifier)
         .consumePendingJoinCode();
     if (pending != null) {
-      if (mounted) context.go('/join/$pending');
+      context.go('/join/$pending');
       return;
     }
     ref.read(leagueControllerProvider.notifier).load();
@@ -39,6 +59,12 @@ class _LeagueViewState extends ConsumerState<LeagueView> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(leagueControllerProvider);
+    ref.listen(authControllerProvider.select((state) => state.user?.id), (
+      _,
+      account,
+    ) {
+      if (account != null) _loadAfterFrame();
+    });
 
     if (state.status == LeagueStatus.loaded && state.league != null) {
       return JoinedLeagueView(state: state);
@@ -113,15 +139,20 @@ class _LeagueViewState extends ConsumerState<LeagueView> {
 
   Future<void> _openJoinDialog() async {
     var initialCode = '';
+    String? initialError;
     while (true) {
       if (!mounted) return;
-      final code = await showLeagueCodeSheet(context, initialCode: initialCode);
+      final code = await showLeagueCodeSheet(
+        context,
+        initialCode: initialCode,
+        initialError: initialError,
+      );
       if (!mounted || code == null) return;
-      final editCode = await context.pushNamed<bool>(
+      initialError = await context.pushNamed<String>(
         'join',
         pathParameters: {'code': code},
       );
-      if (editCode != true) return;
+      if (initialError == null) return;
       initialCode = code;
     }
   }

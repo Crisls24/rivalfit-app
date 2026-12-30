@@ -7,6 +7,8 @@ import 'package:rivalfit/features/exercise/domain/models/training_session.dart';
 import 'package:rivalfit/features/home/presentation/widgets/muscle_map_card.dart';
 
 import '../../domain/models/league.dart';
+import 'league_friend_profile.dart';
+import 'league_member_avatar.dart';
 
 const _heading = TextStyle(
   fontSize: 22,
@@ -46,6 +48,25 @@ class LeagueStandings extends StatelessWidget {
     final emptyWeek = members.every((m) => m.weeklyPoints == 0);
     final winner = members.where((m) => m.dailyAward != null).firstOrNull;
     final podium = [if (members.length > 1) 1, 0, if (members.length > 2) 2];
+    void openMember(LeagueMember member) {
+      final index = members.indexOf(member);
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => member.userId == currentUserId
+              ? _LeagueMemberPage(
+                  member: member,
+                  position: leaguePosition(members, index),
+                )
+              : LeagueFriendProfile(
+                  members: members,
+                  index: index,
+                  currentUserId: currentUserId,
+                  featured: member.featured,
+                ),
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -85,6 +106,7 @@ class LeagueStandings extends StatelessWidget {
                           leading:
                               !emptyWeek && leaguePosition(members, index) == 1,
                           emptyWeek: emptyWeek,
+                          onTap: () => openMember(members[index]),
                         ),
                       ),
                   ],
@@ -93,7 +115,8 @@ class LeagueStandings extends StatelessWidget {
             ),
           ),
         ),
-        if (winner != null && members.length > 1) _AwardCard(member: winner),
+        if (winner != null && members.length > 1)
+          _AwardCard(member: winner, onTap: () => openMember(winner)),
         if (members.length > 3) ...[
           const SizedBox(height: 20),
           const Text('Clasificación', style: _heading),
@@ -103,6 +126,7 @@ class LeagueStandings extends StatelessWidget {
               member: members[index],
               position: leaguePosition(members, index),
               self: members[index].userId == currentUserId,
+              onTap: () => openMember(members[index]),
             ),
         ],
       ],
@@ -118,11 +142,13 @@ class _PodiumEntry extends StatelessWidget {
     required this.leading,
     required this.self,
     required this.emptyWeek,
+    required this.onTap,
   });
   final LeagueMember member;
   final int position;
   final double height;
   final bool leading, self, emptyWeek;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -140,7 +166,7 @@ class _PodiumEntry extends StatelessWidget {
       label: 'Consultar a ${member.name}',
       child: InkWell(
         key: ValueKey('member-${member.userId}'),
-        onTap: () => _openMember(context, member),
+        onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -174,7 +200,7 @@ class _PodiumEntry extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    _Avatar(member: member, size: 22),
+                    LeagueMemberAvatar(member: member, size: 22),
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
@@ -239,45 +265,17 @@ class _PodiumEntry extends StatelessWidget {
   }
 }
 
-class _Avatar extends StatelessWidget {
-  const _Avatar({required this.member, required this.size});
-  final LeagueMember member;
-  final double size;
-  @override
-  Widget build(BuildContext context) {
-    final words = member.name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((s) => s.isNotEmpty)
-        .take(2);
-    final initials = words.map((w) => w.characters.first.toUpperCase()).join();
-    final photo = member.photoUrl?.trim();
-    return CircleAvatar(
-      radius: size / 2,
-      backgroundColor: const Color(0xffe3e7dc),
-      foregroundColor: AppColors.carbon,
-      foregroundImage: photo == null || photo.isEmpty
-          ? null
-          : NetworkImage(photo),
-      onForegroundImageError: photo == null || photo.isEmpty ? null : (_, _) {},
-      child: Text(
-        initials.isEmpty ? '?' : initials,
-        textScaler: TextScaler.noScaling,
-        style: TextStyle(fontSize: size * .36, fontWeight: FontWeight.w800),
-      ),
-    );
-  }
-}
-
 class _StandingRow extends StatelessWidget {
   const _StandingRow({
     required this.member,
     required this.position,
     required this.self,
+    required this.onTap,
   });
   final LeagueMember member;
   final int position;
   final bool self;
+  final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Material(
     color: self ? const Color(0xffeefbc6) : Colors.transparent,
@@ -285,7 +283,7 @@ class _StandingRow extends StatelessWidget {
     child: InkWell(
       key: ValueKey('member-${member.userId}'),
       borderRadius: BorderRadius.circular(12),
-      onTap: () => _openMember(context, member),
+      onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         child: Row(
@@ -300,7 +298,7 @@ class _StandingRow extends StatelessWidget {
                 ),
               ),
             ),
-            _Avatar(member: member, size: 36),
+            LeagueMemberAvatar(member: member, size: 36),
             const SizedBox(width: 9),
             Expanded(
               child: Column(
@@ -338,8 +336,9 @@ class _StandingRow extends StatelessWidget {
 }
 
 class _AwardCard extends StatelessWidget {
-  const _AwardCard({required this.member});
+  const _AwardCard({required this.member, required this.onTap});
   final LeagueMember member;
+  final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
     final award = member.dailyAward!;
@@ -350,7 +349,7 @@ class _AwardCard extends StatelessWidget {
         color: AppColors.volt,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
-          onTap: () => _openMember(context, member),
+          onTap: onTap,
           borderRadius: BorderRadius.circular(16),
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -368,7 +367,7 @@ class _AwardCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    _Avatar(member: member, size: 48),
+                    LeagueMemberAvatar(member: member, size: 48),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -403,80 +402,153 @@ class _AwardCard extends StatelessWidget {
   }
 }
 
-Future<void> _openMember(BuildContext context, LeagueMember member) {
-  final last = member.lastSession;
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    useSafeArea: true,
-    builder: (sheet) => SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                _Avatar(member: member, size: 42),
-                const SizedBox(width: 10),
-                Expanded(child: Text(member.name, style: _heading)),
-                IconButton(
-                  tooltip: 'Cerrar',
-                  onPressed: () => Navigator.pop(sheet),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (member.hasMap)
-              MuscleMapCard(
-                legReps: member.legReps!,
-                chestArmReps: member.chestArmReps!,
-                initialGroup: member.featured ?? MuscleGroup.legs,
-              )
-            else
+class _LeagueMemberPage extends StatelessWidget {
+  const _LeagueMemberPage({required this.member, required this.position});
+
+  final LeagueMember member;
+  final int position;
+
+  @override
+  Widget build(BuildContext context) {
+    final last = member.lastSession;
+    final alias = member.alias?.trim();
+    final exercise = last == null
+        ? null
+        : TrainingMovement.forId(last.exercise)?.label ?? last.exercise;
+
+    return Theme(
+      data: ThemeData.light(useMaterial3: true),
+      child: Scaffold(
+        backgroundColor: AppColors.base,
+        appBar: AppBar(
+          backgroundColor: AppColors.base,
+          title: const Text('Tu perfil en Liga'),
+        ),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+            children: [
               Container(
+                padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: AppColors.carbon,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                padding: const EdgeInsets.all(12),
-                child: const Column(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      height: 176,
-                      child: MuscleBodyMap(legReps: 0, chestArmReps: 0),
+                    Row(
+                      children: [
+                        LeagueMemberAvatar(member: member, size: 58),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                member.displayName.trim().isEmpty
+                                    ? member.name
+                                    : member.displayName,
+                                style: _heading.copyWith(color: Colors.white),
+                              ),
+                              if (alias != null && alias.isNotEmpty)
+                                Text(
+                                  '@$alias',
+                                  style: const TextStyle(color: Colors.white70),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 16),
                     Text(
-                      'Mapa muscular sin datos compartidos',
-                      style: TextStyle(color: Colors.white70),
+                      '$position.º lugar · ${member.weeklyPoints} pts esta semana',
+                      style: const TextStyle(
+                        color: AppColors.volt,
+                        fontWeight: FontWeight.w900,
+                      ),
                     ),
                   ],
                 ),
               ),
-            const SizedBox(height: 16),
-            const Text(
-              'Última sesión confirmada',
-              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
-            ),
-            if (last != null) ...[
-              Text(
-                '${TrainingMovement.forId(last.exercise)?.label ?? last.exercise} · ${last.reps} reps',
+              const SizedBox(height: 14),
+              _MemberPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Última sesión confirmada',
+                      style: TextStyle(
+                        color: AppColors.carbon,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    if (last != null) ...[
+                      Text(
+                        '$exercise · ${last.reps} ${last.reps == 1 ? 'repetición' : 'repeticiones'}',
+                      ),
+                      Text(
+                        MaterialLocalizations.of(context)
+                            .formatShortDate(last.endedAt.toLocal()),
+                        style: const TextStyle(color: AppColors.grayMain),
+                      ),
+                    ] else
+                      const Text(
+                        'Sin sesiones confirmadas para mostrar.',
+                        style: TextStyle(color: AppColors.grayMain),
+                      ),
+                  ],
+                ),
               ),
-              Text(
-                MaterialLocalizations.of(sheet)
-                    .formatShortDate(last.endedAt.toLocal()),
-              ),
-            ] else
-              const Text(
-                'Sin sesión disponible',
-                style: TextStyle(color: AppColors.grayMain),
-              ),
-          ],
+              const SizedBox(height: 14),
+              if (member.hasMap)
+                MuscleMapCard(
+                  legReps: member.legReps!,
+                  chestArmReps: member.chestArmReps!,
+                  initialGroup: member.featured ?? MuscleGroup.legs,
+                )
+              else
+                const _MemberPanel(
+                  child: Column(
+                    children: [
+                      Text('Mapa muscular', style: _heading),
+                      SizedBox(height: 12),
+                      SizedBox(
+                        height: 130,
+                        child: MuscleBodyMap(legReps: 0, chestArmReps: 0),
+                      ),
+                      SizedBox(height: 12),
+                      Text(
+                        'Sin mapa muscular disponible.',
+                        style: TextStyle(color: AppColors.grayMain),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _MemberPanel extends StatelessWidget {
+  const _MemberPanel({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: AppColors.subtleBorder),
     ),
+    padding: const EdgeInsets.all(14),
+    child: child,
   );
 }
