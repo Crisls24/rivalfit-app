@@ -76,6 +76,9 @@ class LeagueMember {
   final int? position;
   final int? legReps;
   final int? chestArmReps;
+
+  /// Crunch reps plus seconds of plank. Null when the server does not share it.
+  final int? coreTotal;
   final LeagueSession? lastSession;
   final DailyAward? dailyAward;
 
@@ -90,6 +93,7 @@ class LeagueMember {
     this.position,
     this.legReps,
     this.chestArmReps,
+    this.coreTotal,
     this.lastSession,
     this.dailyAward,
     required this.joinedAt,

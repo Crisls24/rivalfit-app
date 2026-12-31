@@ -60,14 +60,17 @@ class LeagueSupabaseDataSource {
   /// quien se unio primero).
   Future<List<Map<String, dynamic>>> getRanking(String leagueId) async {
     if (const bool.fromEnvironment('LEAGUE_WEEKLY_RANKING_ENABLED')) {
-      try {
-        final rows = await _client
-            .rpc('league_standings_v2', params: {'p_league': leagueId})
-            .timeout(_requestTimeout);
-        return List<Map<String, dynamic>>.from(rows as List);
-      } on PostgrestException catch (error) {
-        if (error.code != 'PGRST202') rethrow;
-        // Older deployments still provide the roster and weekly points.
+      // Older deployments lack the newest functions: v3 adds the core total,
+      // and v1 still provides the roster and weekly points.
+      for (final standings in ['league_standings_v3', 'league_standings_v2']) {
+        try {
+          final rows = await _client
+              .rpc(standings, params: {'p_league': leagueId})
+              .timeout(_requestTimeout);
+          return List<Map<String, dynamic>>.from(rows as List);
+        } on PostgrestException catch (error) {
+          if (error.code != 'PGRST202') rethrow;
+        }
       }
       final rows = await _client
           .rpc('league_weekly_ranking_v1', params: {'p_league': leagueId})

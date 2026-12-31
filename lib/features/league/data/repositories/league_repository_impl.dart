@@ -208,6 +208,7 @@ LeagueMember _memberFromMap(Map<String, dynamic> row) {
     position: (row['position'] as num?)?.toInt(),
     legReps: (row['leg_reps'] as num?)?.toInt(),
     chestArmReps: (row['chest_arm_reps'] as num?)?.toInt(),
+    coreTotal: (row['core_total'] as num?)?.toInt(),
     lastSession: session == null
         ? null
         : (

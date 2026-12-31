@@ -114,6 +114,7 @@ Map<String, dynamic> _memberJson(LeagueMember member) => {
   'position': member.position,
   'leg_reps': member.legReps,
   'chest_arm_reps': member.chestArmReps,
+  'core_total': member.coreTotal,
   'joined_at': member.joinedAt.toIso8601String(),
   if (member.lastSession case final session?)
     'last_session': {
@@ -141,6 +142,7 @@ LeagueMember _member(Map<String, dynamic> json) {
     position: json['position'] as int?,
     legReps: json['leg_reps'] as int?,
     chestArmReps: json['chest_arm_reps'] as int?,
+    coreTotal: json['core_total'] as int?,
     joinedAt: DateTime.parse(json['joined_at'] as String),
     lastSession: session == null
         ? null

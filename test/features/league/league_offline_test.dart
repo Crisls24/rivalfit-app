@@ -30,6 +30,7 @@ final _friend = LeagueMember(
   position: 1,
   legReps: 30,
   chestArmReps: 12,
+  coreTotal: 70,
   lastSession: (
     exercise: 'sentadillas',
     reps: 30,
@@ -101,6 +102,7 @@ void main() {
     expect(friend.position, 1);
     expect(friend.legReps, 30);
     expect(friend.chestArmReps, 12);
+    expect(friend.coreTotal, 70);
     expect(friend.lastSession, _friend.lastSession);
     expect(friend.dailyAward, _friend.dailyAward);
     expect(state.refreshError, contains('de hoy a las'));

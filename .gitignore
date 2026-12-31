@@ -104,3 +104,4 @@ android/app/google-services.json
 
 !infra/sql/core_sessions_v1.sql
 !infra/sql/weight_limits_v1.sql
+!infra/sql/league_standings_v3.sql
