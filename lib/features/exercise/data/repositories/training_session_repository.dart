@@ -8,10 +8,15 @@ import '../../domain/repositories/training_session_remote.dart';
 import '../datasources/training_session_file_store.dart';
 
 class TrainingSessionRepository {
+  static const _longestWait = Duration(minutes: 15);
+
   final TrainingSessionFileStore store;
   final TrainingSessionRemote remote;
   final String Function() currentOwner;
   final DateTime Function() now;
+
+  /// How often a pending result is tried while the server is out of reach.
+  final Duration reconnectInterval;
   final _changes = StreamController<void>.broadcast();
   List<SavedTrainingSession> _records = [];
   Future<void>? _loading;
@@ -19,13 +24,18 @@ class TrainingSessionRepository {
   bool _sending = false;
   bool _historyRestored = false;
   bool _closed = false;
+
+  /// The last try got no answer. The next ones stay silent until one does.
+  bool _unreachable = false;
   Timer? _timer;
+  Timer? _soon;
 
   TrainingSessionRepository({
     required this.store,
     required this.remote,
     required this.currentOwner,
     DateTime Function()? now,
+    this.reconnectInterval = const Duration(seconds: 5),
   }) : now = now ?? DateTime.now {
     _timer = Timer.periodic(const Duration(seconds: 30), (_) {
       unawaited(sync().catchError((Object _) {}));
@@ -114,7 +124,7 @@ class TrainingSessionRepository {
       ),
     );
     _remember([stored]);
-    if (result.eligibleForSubmission) {
+    if (stored.awaitsUpload) {
       unawaited(sync().catchError((Object _) {}));
     }
   }
@@ -133,20 +143,16 @@ class TrainingSessionRepository {
       return;
     }
     _syncing = true;
+    Duration? retryIn;
     try {
       await load();
       final pending = remote.enabled
           ? _records
-                .where(
-                  (r) =>
-                      r.state == SavedSessionState.pending &&
-                      (force ||
-                          r.retryAfter == null ||
-                          !now().isBefore(r.retryAfter!)),
-                )
+                .where((r) => r.awaitsUpload && (force || _isDue(r)))
                 .toList()
           : const <SavedTrainingSession>[];
-      if (pending.isNotEmpty) {
+      if (force) _unreachable = false;
+      if (pending.isNotEmpty && !_unreachable) {
         _sending = true;
         _emit();
       }
@@ -155,29 +161,63 @@ class TrainingSessionRepository {
         final attempts = record.attempts + 1;
         final delay = min(900, 15 * pow(2, min(attempts - 1, 6)).toInt());
         final sending = record.withSync(
-          state: SavedSessionState.pending,
+          state: record.state,
           attempts: attempts,
           retryAfter: now().toUtc().add(Duration(seconds: delay)),
         );
         // Persist retry timing before the request; process death cannot create
         // an unbounded retry loop. The immutable session ID never changes.
-        _remember([await store.save(sending)]);
+        if (!_unreachable) _remember([await store.save(sending)]);
+        final personal = record.state == SavedSessionState.personal;
         SavedTrainingSession response;
         try {
           await remote.submit(sending);
-          response = sending.withSync(state: SavedSessionState.confirmed);
+          response = personal
+              ? sending.withSync(state: sending.state, synced: true)
+              : sending.withSync(state: SavedSessionState.confirmed);
         } on TrainingSessionRejected {
-          response = sending.withSync(
-            state: SavedSessionState.rejected,
-            error: 'El servidor no pudo aceptar esta sesión. El resultado sigue en este teléfono.',
+          // A personal session stays in the history and is tried again later.
+          response = personal
+              ? sending
+              : sending.withSync(
+                  state: SavedSessionState.rejected,
+                  error: 'El servidor no pudo aceptar esta sesión. El resultado sigue en este teléfono.',
+                );
+        } on TrainingSessionTooEarly catch (early) {
+          final wait = early.wait < _longestWait ? early.wait : _longestWait;
+          response = record.withSync(
+            state: record.state,
+            retryAfter: now().toUtc().add(wait),
+            error:
+                'La hora del teléfono estaba adelantada. Se subirá más tarde.',
           );
+          final next = retryIn;
+          if (next == null || wait < next) retryIn = wait;
+        } on TrainingSessionUnreachable {
+          // Nothing was refused, so the wait must not grow. The others would
+          // fail as well.
+          if (!_ownsAccount) return;
+          if (!_unreachable) {
+            _remember([
+              await store.save(
+                record.withSync(
+                  state: record.state,
+                  error: 'Sin conexión. Se subirá cuando vuelva.',
+                ),
+              ),
+            ]);
+          }
+          _unreachable = true;
+          retryIn = reconnectInterval;
+          return;
         } catch (_) {
           response = sending.withSync(
-            state: SavedSessionState.pending,
+            state: sending.state,
             retryAfter: sending.retryAfter,
             error: 'No se pudo sincronizar. Reintentaremos más tarde.',
           );
         }
+        _unreachable = false;
         if (!_ownsAccount) return;
         _remember([await store.save(response)]);
       }
@@ -186,11 +226,27 @@ class TrainingSessionRepository {
       }
     } finally {
       _syncing = false;
+      // Only now: a sync that starts while this one runs is ignored.
+      if (retryIn case final wait?) _syncSoon(wait);
       if (_sending) {
         _sending = false;
         _emit();
       }
     }
+  }
+
+  bool _isDue(SavedTrainingSession record) {
+    final retryAfter = record.retryAfter;
+    if (retryAfter == null) return true;
+    final left = retryAfter.difference(now());
+    // A longer wait means that the phone's clock was moved back.
+    return left <= Duration.zero || left > _longestWait;
+  }
+
+  void _syncSoon(Duration wait) {
+    if (_closed) return;
+    _soon?.cancel();
+    _soon = Timer(wait, () => unawaited(sync().catchError((Object _) {})));
   }
 
   Future<void> _restoreHistory() async {
@@ -209,16 +265,18 @@ class TrainingSessionRepository {
       for (final record in history) {
         if (!_ownsAccount) return;
         if (record.ownerId != store.ownerId ||
-            record.state != SavedSessionState.confirmed) {
+            (record.state != SavedSessionState.confirmed && !record.synced)) {
           continue;
         }
         final existing = local[record.result.sessionId];
         if (existing?.state == SavedSessionState.confirmed ||
-            existing?.state == SavedSessionState.rejected) {
+            existing?.state == SavedSessionState.rejected ||
+            existing?.synced == true) {
           continue;
         }
-        if (existing?.state == SavedSessionState.pending &&
-            jsonEncode(existing!.result.toJson()) !=
+        if (existing != null &&
+            existing.awaitsUpload &&
+            jsonEncode(existing.result.toJson()) !=
                 jsonEncode(record.result.toJson())) {
           continue;
         }
@@ -234,6 +292,7 @@ class TrainingSessionRepository {
     if (_closed) return;
     _closed = true;
     _timer?.cancel();
+    _soon?.cancel();
     unawaited(_changes.close());
   }
 }

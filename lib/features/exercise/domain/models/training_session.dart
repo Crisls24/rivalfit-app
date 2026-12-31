@@ -100,6 +100,10 @@ class TrainingSessionResult {
         TrainingSource.simulation => false,
       };
 
+  /// Crunches and planks: kept in the account, never scored in a league.
+  bool get eligibleForPersonalSync =>
+      source == TrainingSource.camera && eligibleForLocalHistory;
+
   String get measurementLabel {
     if (exerciseId == TrainingMovement.plank.id) {
       return '${holdDuration.inSeconds} s';

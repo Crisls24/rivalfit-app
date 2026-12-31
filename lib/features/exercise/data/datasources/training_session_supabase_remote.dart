@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/models/saved_training_session.dart';
@@ -63,6 +66,48 @@ class TrainingSessionSupabaseRemote implements TrainingSessionRemote {
           );
         }
       }
+      if (page.length < pageSize) break;
+      cursor = page.last['id'] as String;
+    }
+    return records..addAll(await _fetchPersonal(ownerId));
+  }
+
+  Future<List<SavedTrainingSession>> _fetchPersonal(String ownerId) async {
+    const pageSize = 200;
+    final records = <SavedTrainingSession>[];
+    String? cursor;
+    while (true) {
+      if (client.auth.currentUser?.id != ownerId) {
+        throw StateError('Session owner is not authenticated');
+      }
+      final page = await client
+          .rpc<List<dynamic>>(
+            'my_core_sessions_v1',
+            params: {'p_after': cursor},
+          )
+          .timeout(const Duration(seconds: 12));
+      for (final row in page) {
+        final result = TrainingSessionResult.fromJson({
+          'session_id': row['id'],
+          'exercise_id': row['exercise_type'],
+          'rules_version': row['rules_version'],
+          'source': TrainingSource.camera.name,
+          'started_at': row['started_at'],
+          'ended_at': row['completed_at'],
+          'active_duration_us': row['active_duration_us'],
+          'valid_reps': row['reps'],
+          'hold_duration_us': row['hold_duration_us'],
+        });
+        if (!result.eligibleForPersonalSync) continue;
+        records.add(
+          SavedTrainingSession(
+            ownerId: ownerId,
+            result: result,
+            state: SavedSessionState.personal,
+            synced: true,
+          ),
+        );
+      }
       if (page.length < pageSize) return records;
       cursor = page.last['id'] as String;
     }
@@ -74,7 +119,14 @@ class TrainingSessionSupabaseRemote implements TrainingSessionRemote {
       throw StateError('Session owner is not authenticated');
     }
     final result = session.result;
-    if (!result.eligibleForSubmission) throw const TrainingSessionRejected();
+    final personal = result.eligibleForPersonalSync;
+    if (!result.eligibleForSubmission && !personal) {
+      throw const TrainingSessionRejected();
+    }
+    final serverNow = await _serverTime();
+    if (serverNow != null && result.endedAtUtc.isAfter(serverNow)) {
+      throw TrainingSessionTooEarly(result.endedAtUtc.difference(serverNow));
+    }
     const pushUp = TrainingMovement.pushUp;
     final isPushUp =
         result.exerciseId == pushUp.id &&
@@ -82,7 +134,9 @@ class TrainingSessionSupabaseRemote implements TrainingSessionRemote {
     try {
       final response = await client
           .rpc(
-            isPushUp
+            personal
+                ? 'submit_core_session_v1'
+                : isPushUp
                 ? 'submit_push_up_session_v1'
                 : 'submit_training_session_v1',
             params: {
@@ -97,6 +151,7 @@ class TrainingSessionSupabaseRemote implements TrainingSessionRemote {
               'p_ended_at': result.endedAtUtc.toIso8601String(),
               'p_active_us': result.activeDuration.inMicroseconds,
               'p_reps': result.validReps,
+              if (personal) 'p_hold_us': result.holdDuration.inMicroseconds,
             },
           )
           .timeout(const Duration(seconds: 20));
@@ -106,10 +161,38 @@ class TrainingSessionSupabaseRemote implements TrainingSessionRemote {
         throw StateError('Invalid session receipt');
       }
     } on PostgrestException catch (error) {
-      if (error.code == '22023' || error.code == '23514') {
+      // Without the server's time the reason may be the phone's clock.
+      if (serverNow != null &&
+          (error.code == '22023' || error.code == '23514')) {
         throw const TrainingSessionRejected();
       }
       rethrow;
+    } on AuthRetryableFetchException {
+      throw const TrainingSessionUnreachable();
+    } on IOException {
+      throw const TrainingSessionUnreachable();
+    } on TimeoutException {
+      throw const TrainingSessionUnreachable();
+    }
+  }
+
+  /// The server's clock, or null if its answer does not say. Results keep the
+  /// phone's times: this only decides when they can be sent.
+  Future<DateTime?> _serverTime() async {
+    final http = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final response = await http
+          .headUrl(Uri.parse(client.rest.url))
+          .then((request) => request.close())
+          .timeout(const Duration(seconds: 12));
+      // The header has no fraction of a second.
+      return response.headers.date?.toUtc().add(const Duration(seconds: 1));
+    } on IOException {
+      throw const TrainingSessionUnreachable();
+    } on TimeoutException {
+      throw const TrainingSessionUnreachable();
+    } finally {
+      http.close(force: true);
     }
   }
 }

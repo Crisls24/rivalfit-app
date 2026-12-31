@@ -10,6 +10,9 @@ class SavedTrainingSession {
   final DateTime? retryAfter;
   final String? error;
 
+  /// A personal session that the account already holds.
+  final bool synced;
+
   const SavedTrainingSession({
     required this.ownerId,
     required this.result,
@@ -17,7 +20,14 @@ class SavedTrainingSession {
     this.attempts = 0,
     this.retryAfter,
     this.error,
+    this.synced = false,
   });
+
+  bool get awaitsUpload =>
+      state == SavedSessionState.pending ||
+      (state == SavedSessionState.personal &&
+          !synced &&
+          result.eligibleForPersonalSync);
 
   /// The one rule for which sessions count as training done: camera series that
   /// were saved. Step sessions stay out because steps are counted on their own.
@@ -35,6 +45,7 @@ class SavedTrainingSession {
     int? attempts,
     DateTime? retryAfter,
     String? error,
+    bool? synced,
   }) => SavedTrainingSession(
     ownerId: ownerId,
     result: result,
@@ -42,6 +53,7 @@ class SavedTrainingSession {
     attempts: attempts ?? this.attempts,
     retryAfter: retryAfter,
     error: error,
+    synced: synced ?? this.synced,
   );
 
   Map<String, dynamic> toJson() => {
@@ -52,6 +64,7 @@ class SavedTrainingSession {
     'attempts': attempts,
     'retry_after': retryAfter?.toUtc().toIso8601String(),
     'error': error,
+    if (synced) 'synced': true,
   };
 
   factory SavedTrainingSession.fromJson(Map<String, dynamic> json) {
@@ -69,6 +82,7 @@ class SavedTrainingSession {
           ? null
           : DateTime.parse(json['retry_after'] as String),
       error: json['error'] as String?,
+      synced: json['synced'] as bool? ?? false,
     );
   }
 }
