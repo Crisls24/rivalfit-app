@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/core/images/saved_photo.dart';
 import 'package:rivalfit/core/widgets/photo_editor.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
@@ -64,7 +65,7 @@ class ProfilePhotoButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final photo = user.photoUrl;
-    final image = photo == null || photo.isEmpty ? null : NetworkImage(photo);
+    final image = photo == null || photo.isEmpty ? null : SavedPhoto(photo);
     final name = user.displayName.trim();
     return PhotoEditButton(
       key: ValueKey(user.id),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/core/images/saved_photo.dart';
 
 import '../../domain/models/league.dart';
 
@@ -26,7 +27,7 @@ class LeagueMemberAvatar extends StatelessWidget {
       foregroundColor: AppColors.carbon,
       foregroundImage: photo == null || photo.isEmpty
           ? null
-          : NetworkImage(photo),
+          : SavedPhoto(photo),
       onForegroundImageError: photo == null || photo.isEmpty ? null : (_, _) {},
       child: Text(
         initials.isEmpty ? '?' : initials,

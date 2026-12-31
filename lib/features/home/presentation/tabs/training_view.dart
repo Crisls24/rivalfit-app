@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/core/images/saved_photo.dart';
 import 'package:rivalfit/app/widgets/app_card.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:rivalfit/features/exercise/domain/models/exercise.dart';
@@ -78,7 +79,7 @@ class TrainingView extends ConsumerWidget {
                         radius: 18,
                         backgroundColor: AppColors.carbon,
                         foregroundImage: hasPhoto
-                            ? NetworkImage(photoUrl)
+                            ? SavedPhoto(photoUrl)
                             : null,
                         onForegroundImageError: hasPhoto ? (_, _) {} : null,
                         child: Text(

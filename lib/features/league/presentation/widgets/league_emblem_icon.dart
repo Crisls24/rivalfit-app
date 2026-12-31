@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/core/images/saved_photo.dart';
 
 /// Emblema de Liga: anillos concéntricos (arena) coronados por un podio de
 /// tres barras volt, la central más alta. Geometría propia de RivalFit, sin
@@ -83,10 +84,9 @@ class LeagueBadge extends StatelessWidget {
     final pixelSize = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
     final image = bytes != null
         ? Image.memory(bytes!, fit: BoxFit.cover, cacheWidth: pixelSize)
-        : Image.network(
-            photoUrl!,
+        : Image(
+            image: ResizeImage(SavedPhoto(photoUrl!), width: pixelSize),
             fit: BoxFit.cover,
-            cacheWidth: pixelSize,
             errorBuilder: (_, _, _) => _frame(
               borderRadius,
               decoration: BoxDecoration(
