@@ -12,6 +12,7 @@ import '../../domain/models/training_observation.dart';
 import '../../domain/models/training_session.dart';
 import '../../domain/services/push_up_counter.dart';
 import '../../domain/services/core_counter.dart';
+import '../../domain/services/pose_log.dart';
 
 enum TrainingCameraStatus {
   idle,
@@ -35,13 +36,27 @@ class TrainingCameraController extends ChangeNotifier {
   final ValueChanged<TrainingObservation>? onObservation;
   final TrainingMovement movement;
 
+  /// Kept after the camera closes, so it can be shared from the result.
+  late final poseLog = PoseLog(movement: movement.name);
+
   /// While it returns true, the measured side of the body does not change.
   final bool Function()? repInProgress;
 
-  /// Squats keep the interval they were calibrated with.
-  Duration get _frameInterval => movement == TrainingMovement.squat
-      ? const Duration(milliseconds: 150)
-      : const Duration(milliseconds: 90);
+  /// Time between two frames that reach the counters, as each one was
+  /// calibrated. The skeleton is updated with every processed frame.
+  Duration get _sampleInterval => switch (movement) {
+    TrainingMovement.squat ||
+    TrainingMovement.crunch => const Duration(milliseconds: 60),
+    _ => const Duration(milliseconds: 90),
+  };
+
+  /// Without a limit, one unanswered frame would freeze the skeleton for good.
+  static const _detectionLimit = Duration(seconds: 4);
+
+  /// The Android plugin frees the image buffers on dispose even if its own
+  /// thread is still converting the last frame, which closes the whole app.
+  /// Once the stream stops, this lets that frame finish.
+  static const _streamDrain = Duration(milliseconds: 600);
   final _gate = PostureReadinessGate();
   final _pushUpGate = PushUpPoseGate();
   final _coreGate = CorePoseGate();
@@ -54,8 +69,11 @@ class TrainingCameraController extends ChangeNotifier {
   bool _closed = false;
   bool _wanted = false;
   Timer? _watchdog;
-  Duration _lastFrame = Duration.zero;
+  Duration? _lastSample;
   Duration _lastResult = Duration.zero;
+
+  /// A slow frame may be older than the loss reported while it was processed.
+  Duration _lastLoss = Duration.zero;
   TrainingCameraStatus _status = TrainingCameraStatus.idle;
   PostureReadiness _readiness = const PostureReadiness(
     false,
@@ -69,6 +87,40 @@ class TrainingCameraController extends ChangeNotifier {
   PostureReadiness get readiness => _readiness;
   String? get error => _error;
   ValueListenable<Map<PoseLandmarkType, BodyPoint>> get poseFrame => _poseFrame;
+
+  static const _loggedLandmarks = [
+    PoseLandmarkType.nose,
+    PoseLandmarkType.leftShoulder,
+    PoseLandmarkType.leftElbow,
+    PoseLandmarkType.leftWrist,
+    PoseLandmarkType.leftHip,
+    PoseLandmarkType.leftKnee,
+    PoseLandmarkType.leftAnkle,
+    PoseLandmarkType.rightShoulder,
+    PoseLandmarkType.rightElbow,
+    PoseLandmarkType.rightWrist,
+    PoseLandmarkType.rightHip,
+    PoseLandmarkType.rightKnee,
+    PoseLandmarkType.rightAnkle,
+  ];
+
+  void _log(
+    TrainingObservation observation,
+    double aspectRatio,
+    Duration detection,
+  ) {
+    if (!poseLogEnabled) return;
+    poseLog.add(
+      timestamp: observation.timestamp,
+      aspectRatio: aspectRatio,
+      detection: detection,
+      landmarks: {
+        for (final type in _loggedLandmarks) type.name: ?_poseFrame.value[type],
+      },
+      readiness: observation.readiness,
+      repInProgress: repInProgress?.call() ?? false,
+    );
+  }
 
   Future<void> activate() {
     if (_closed) return Future.value();
@@ -95,6 +147,17 @@ class TrainingCameraController extends ChangeNotifier {
   void _emit() {
     if (!_closed) notifyListeners();
   }
+
+  /// The base model tends to lose a person who lies down and rises quickly, so
+  /// crunches use the accurate one.
+  PoseDetector _createDetector() => PoseDetector(
+    options: PoseDetectorOptions(
+      mode: PoseDetectionMode.stream,
+      model: movement == TrainingMovement.crunch
+          ? PoseDetectionModel.accurate
+          : PoseDetectionModel.base,
+    ),
+  );
 
   Future<void> _open() async {
     if (_closed || !_wanted || _camera != null) return;
@@ -127,12 +190,7 @@ class TrainingCameraController extends ChangeNotifier {
         return;
       }
       _camera = candidate;
-      _detector = PoseDetector(
-        options: PoseDetectorOptions(
-          mode: PoseDetectionMode.stream,
-          model: PoseDetectionModel.base,
-        ),
-      );
+      _detector = _createDetector();
       _resetPoseGate();
       _lastResult = _clock.elapsed;
       await candidate.startImageStream(_onImage);
@@ -174,13 +232,7 @@ class TrainingCameraController extends ChangeNotifier {
   }
 
   void _onImage(CameraImage image) {
-    if (_closed ||
-        !_wanted ||
-        _processing != null ||
-        _clock.elapsed - _lastFrame < _frameInterval) {
-      return;
-    }
-    _lastFrame = _clock.elapsed;
+    if (_closed || !_wanted || _processing != null) return;
     final timing = kProfileMode
         ? (TimelineTask()..start('${movement.name} pose'))
         : null;
@@ -194,6 +246,7 @@ class TrainingCameraController extends ChangeNotifier {
     final controller = _camera;
     final detector = _detector;
     if (controller == null || detector == null) return;
+    final captured = _clock.elapsed;
     try {
       const orientations = {
         DeviceOrientation.portraitUp: 0,
@@ -217,19 +270,28 @@ class TrainingCameraController extends ChangeNotifier {
           image.planes.length != 1) {
         throw StateError('Unsupported camera image format');
       }
-      final poses = await detector.processImage(
-        InputImage.fromBytes(
-          bytes: image.planes.first.bytes,
-          metadata: InputImageMetadata(
-            size: Size(image.width.toDouble(), image.height.toDouble()),
-            rotation: rotation,
-            format: format,
-            bytesPerRow: image.planes.first.bytesPerRow,
-          ),
-        ),
-      );
+      final poses = await detector
+          .processImage(
+            InputImage.fromBytes(
+              bytes: image.planes.first.bytes,
+              metadata: InputImageMetadata(
+                size: Size(image.width.toDouble(), image.height.toDouble()),
+                rotation: rotation,
+                format: format,
+                bytesPerRow: image.planes.first.bytesPerRow,
+              ),
+            ),
+          )
+          .timeout(_detectionLimit);
       if (_closed || !_wanted || controller != _camera) return;
       _lastResult = _clock.elapsed;
+      final last = _lastSample;
+      final sampled = last == null || captured - last >= _sampleInterval;
+      if (sampled) {
+        _lastSample = captured;
+      } else if (poses.length != 1) {
+        return;
+      }
       // The other movements tolerate a short gap, so their gate must see the
       // empty frame instead of starting over.
       if (poses.length != 1 && movement == TrainingMovement.squat) {
@@ -261,10 +323,13 @@ class TrainingCameraController extends ChangeNotifier {
             ),
       };
       _poseFrame.value = Map.unmodifiable(landmarks);
+      if (!sampled) return;
       List<BodyPoint> points(List<PoseLandmarkType> types) => [
         for (final type in types) ?landmarks[type],
       ];
-      final timestamp = _clock.elapsed;
+      // When the image was taken, not when the detector answered: its delay
+      // varies and would distort how long each position was held.
+      final timestamp = captured > _lastLoss ? captured : _lastLoss;
       final aspectRatio = width / height;
       if (movement == TrainingMovement.crunch ||
           movement == TrainingMovement.plank) {
@@ -290,6 +355,7 @@ class TrainingCameraController extends ChangeNotifier {
           repInProgress: repInProgress?.call() ?? false,
         );
         onObservation?.call(observation);
+        _log(observation, aspectRatio, _lastResult - captured);
         _update(observation.readiness);
         return;
       }
@@ -300,6 +366,7 @@ class TrainingCameraController extends ChangeNotifier {
             PoseLandmarkType.leftElbow,
             PoseLandmarkType.leftWrist,
             PoseLandmarkType.leftHip,
+            PoseLandmarkType.leftKnee,
             PoseLandmarkType.leftAnkle,
           ]),
           right: points([
@@ -307,6 +374,7 @@ class TrainingCameraController extends ChangeNotifier {
             PoseLandmarkType.rightElbow,
             PoseLandmarkType.rightWrist,
             PoseLandmarkType.rightHip,
+            PoseLandmarkType.rightKnee,
             PoseLandmarkType.rightAnkle,
           ]),
           timestamp: timestamp,
@@ -314,6 +382,7 @@ class TrainingCameraController extends ChangeNotifier {
           repInProgress: repInProgress?.call() ?? false,
         );
         onObservation?.call(observation);
+        _log(observation, aspectRatio, _lastResult - captured);
         _update(observation.readiness);
         return;
       }
@@ -350,9 +419,15 @@ class TrainingCameraController extends ChangeNotifier {
                         (rightLeg[2].y - rightLeg[0].y)) /
                     2
               : double.nan,
+          leftThighRise: readiness.bodyVisible ? _thighRise(leftLeg) : null,
+          rightThighRise: readiness.bodyVisible ? _thighRise(rightLeg) : null,
         ),
       );
       _update(readiness);
+    } on TimeoutException {
+      if (!identical(_detector, detector)) return;
+      _detector = _createDetector();
+      detector.close().ignore();
     } catch (_) {
       if (!_closed && _wanted) {
         _resetPoseGate();
@@ -372,10 +447,14 @@ class TrainingCameraController extends ChangeNotifier {
     }
   }
 
+  static double _thighRise(List<BodyPoint> leg) =>
+      (leg[1].y - leg[0].y) / (leg[2].y - leg[1].y);
+
   void _reportTrackingLoss(PostureReadiness readiness) {
     _poseFrame.value = const {};
+    _lastLoss = _clock.elapsed;
     onObservation?.call(
-      TrainingObservation(timestamp: _clock.elapsed, readiness: readiness),
+      TrainingObservation(timestamp: _lastLoss, readiness: readiness),
     );
     _update(readiness);
   }
@@ -410,7 +489,10 @@ class TrainingCameraController extends ChangeNotifier {
     _camera = null;
     if (camera != null) {
       try {
-        if (camera.value.isStreamingImages) await camera.stopImageStream();
+        if (camera.value.isStreamingImages) {
+          await camera.stopImageStream();
+          await Future<void>.delayed(_streamDrain);
+        }
       } finally {
         await _processing;
         await camera.dispose();
