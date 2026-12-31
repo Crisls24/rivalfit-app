@@ -9,15 +9,58 @@ SquatObservation sample(
   bool visible = true,
   double? rightAngle,
   double? hipHeight,
+  double? leftThigh,
+  double? rightThigh,
 }) => SquatObservation(
   timestamp: Duration(milliseconds: ms),
   readiness: PostureReadiness(visible, visible && angle >= 160, ''),
   leftKneeAngle: angle,
   rightKneeAngle: rightAngle ?? angle,
   hipHeight: hipHeight ?? (angle <= 105 ? 0.33 : 0.50),
+  leftThighRise: leftThigh,
+  rightThighRise: rightThigh ?? leftThigh,
 );
 
 void main() {
+  // Facing the phone the knees look almost extended at the usual depth.
+  int facing(double thigh, double hipHeight, {double? rightThigh}) {
+    final counter = SquatCounter();
+    var reps = 0;
+    for (var ms = 0; ms <= 2400; ms += 100) {
+      final down = ms >= 800 && ms <= 1400;
+      final half = ms == 700 || ms == 1500;
+      final counted = counter.observe(
+        sample(
+          ms,
+          down
+              ? 138
+              : half
+              ? 155
+              : 172,
+          hipHeight: down
+              ? hipHeight
+              : half
+              ? .42
+              : .50,
+          leftThigh: down ? thigh : 1,
+          rightThigh: down ? rightThigh : 1,
+        ),
+      );
+      if (counted) reps++;
+    }
+    return reps;
+  }
+
+  test('facing the phone, almost parallel thighs count', () {
+    expect(facing(.45, .32), 1);
+  });
+
+  test('facing the phone, half squats and a single leg do not count', () {
+    expect(facing(.66, .40), 0);
+    expect(facing(.45, .40), 0);
+    expect(facing(.20, .32, rightThigh: .70), 0);
+  });
+
   test('one complete cycle counts once; remaining upright does not count', () {
     final counter = SquatCounter();
     var reps = 0;

@@ -43,6 +43,8 @@ class TrainingSessionController extends ChangeNotifier {
   TrainingPhase _phase = TrainingPhase.preparation;
   bool _postureReady = false;
   int _reps = 0;
+  int _missedReps = 0;
+  bool _needsCorrection = true;
   final _hold = PlankHoldTimer();
   TrainingObservation? _lastUsable;
   Timer? _trackingLossTimer;
@@ -51,6 +53,14 @@ class TrainingSessionController extends ChangeNotifier {
   TrainingPhase get phase => _phase;
   bool get postureReady => _postureReady;
   int get reps => _reps;
+
+  /// Attempts that did not count; [feedback] says why right after each one.
+  int get missedReps => _missedReps;
+  bool get lastRepMissed => _counter.missedRep;
+
+  /// [feedback] is about the posture or the camera, not the next step.
+  bool get needsCorrection =>
+      _phase != TrainingPhase.active || _needsCorrection;
   Duration get holdDuration =>
       _hold.total > _clock.elapsed ? _clock.elapsed : _hold.total;
   String get feedback => _feedback;
@@ -65,9 +75,9 @@ class TrainingSessionController extends ChangeNotifier {
     _ => false,
   };
 
-  Duration get _trackingGapLimit => movement == TrainingMovement.plank
-      ? PlankRules.maximumGap
-      : SquatSessionRules.maximumFrameGap;
+  Duration get _trackingGapLimit => movement == TrainingMovement.squat
+      ? SquatSessionRules.maximumFrameGap
+      : PoseTrackingRules.trackingGap;
 
   /// Keeps the countdown alive through an isolated bad frame.
   bool _withinStartGrace(TrainingObservation observation) {
@@ -170,7 +180,10 @@ class TrainingSessionController extends ChangeNotifier {
         // The counters and the plank timer decide how long a bad gap may last
         // when the posture comes back.
         _counter.interruptStability();
-        _setFeedback(_trackingInstruction(observation));
+        // One bad frame should not make the instruction blink.
+        if (movement == TrainingMovement.squat || gap > PlankRules.shortGap) {
+          _setFeedback(_trackingInstruction(observation), correction: true);
+        }
         return;
       }
     }
@@ -180,8 +193,11 @@ class TrainingSessionController extends ChangeNotifier {
           usable &&
           (observation.readiness.initialPostureReady ||
               (recovering &&
-                  observation is PushUpObservation &&
-                  observation.rearmReady));
+                  switch (observation) {
+                    PushUpObservation(:final rearmReady) ||
+                    CoreObservation(:final rearmReady) => rearmReady,
+                    _ => false,
+                  }));
       if (!ready && _withinStartGrace(observation)) return;
       if (recovering && !usable) {
         _watchTrackingLoss(elapsed: gap);
@@ -216,13 +232,18 @@ class TrainingSessionController extends ChangeNotifier {
       _hold.addValid(observation.timestamp);
       if (holdDuration.inSeconds != before) notifyListeners();
     }
+    final missedBefore = _counter.missedRep;
     final counted = _counter.observe(observation);
+    final waitingForTop = _counter.phase == PushUpPhase.waitingForTop;
     _setFeedback(
-      _counter.phase == PushUpPhase.waitingForTop
-          ? observation.readiness.instruction
-          : _counter.instruction,
+      waitingForTop ? observation.readiness.instruction : _counter.instruction,
+      correction: waitingForTop,
     );
     if (counted) recordValidRep();
+    if (!missedBefore && _counter.missedRep) {
+      _missedReps++;
+      notifyListeners();
+    }
   }
 
   String _trackingInstruction(TrainingObservation observation) =>
@@ -258,9 +279,10 @@ class TrainingSessionController extends ChangeNotifier {
     finish();
   }
 
-  void _setFeedback(String value) {
-    if (_feedback == value) return;
+  void _setFeedback(String value, {bool correction = false}) {
+    if (_feedback == value && _needsCorrection == correction) return;
     _feedback = value;
+    _needsCorrection = correction;
     notifyListeners();
   }
 
@@ -275,6 +297,7 @@ class TrainingSessionController extends ChangeNotifier {
       _counter.reset();
     }
     _feedback = _counter.instruction;
+    _needsCorrection = false;
     _phase = TrainingPhase.active;
     _clock.start();
     notifyListeners();
@@ -334,6 +357,7 @@ class TrainingSessionController extends ChangeNotifier {
     _postureReady = false;
     _lastUsable = null;
     _reps = 0;
+    _missedReps = 0;
     _hold.reset();
     _feedback = _counter.instruction;
     _phase = TrainingPhase.preparation;

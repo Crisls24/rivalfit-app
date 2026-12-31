@@ -9,11 +9,18 @@ class SquatObservation extends TrainingObservation {
   /// fractions of the image height.
   final double hipHeight;
 
+  /// Height of each hip over its knee, as a fraction of the height of the knee
+  /// over the ankle. It drops with the depth from any camera angle.
+  final double? leftThighRise;
+  final double? rightThighRise;
+
   const SquatObservation({
     required super.timestamp,
     required super.readiness,
     required this.leftKneeAngle,
     required this.rightKneeAngle,
     required this.hipHeight,
+    this.leftThighRise,
+    this.rightThighRise,
   });
 }

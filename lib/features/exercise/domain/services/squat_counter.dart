@@ -4,6 +4,27 @@ import '../models/training_session.dart';
 
 enum SquatPhase { waitingForStart, standing, descending, depthReached }
 
+/// Second way to reach the depth. Facing the phone the thigh points at the
+/// camera and the projected knee angle only closes well below the usual depth,
+/// so the height of the thigh is measured instead. "Parallel or almost
+/// parallel" thighs are the depth advised by ACE for a bodyweight squat.
+abstract final class SquatDepthRules {
+  /// Height of the hip over the knee, as a fraction of the shin in the image.
+  /// About 1 standing and 0 with the thighs parallel to the floor.
+  static const thighRise = 0.52;
+  static const hipDrop = 0.30;
+
+  /// Starts the descent when the projected knees still look extended.
+  static const descentHipDrop = 0.16;
+
+  /// Turned a little, one projected knee closes much more than the other while
+  /// both thighs are at the same height.
+  static const maxThighDifference = 0.30;
+
+  /// Standing time that closes a rep. The first posture takes longer.
+  static const returnStability = Duration(milliseconds: 100);
+}
+
 /// Conservative initial thresholds, pending device calibration. This validates
 /// a visible movement cycle, not complete exercise technique or identity.
 class SquatCounter implements TrainingRepCounter {
@@ -27,6 +48,9 @@ class SquatCounter implements TrainingRepCounter {
     SquatPhase.descending => 'Completa el descenso a tu ritmo.',
     SquatPhase.depthReached => 'Vuelve a la postura inicial.',
   };
+
+  @override
+  bool get missedRep => _phase == SquatPhase.standing && _missedDepth;
 
   @override
   void reset() {
@@ -60,7 +84,25 @@ class SquatCounter implements TrainingRepCounter {
         right >= 0 &&
         left <= 180 &&
         right <= 180 &&
-        (left - right).abs() <= SquatSessionRules.maxLegAngleDifference;
+        ((left - right).abs() <= SquatSessionRules.maxLegAngleDifference ||
+            _thighsLevel(sample));
+  }
+
+  static bool _thighsLevel(SquatObservation sample) {
+    final left = sample.leftThighRise;
+    final right = sample.rightThighRise;
+    return left != null &&
+        right != null &&
+        (left - right).abs() <= SquatDepthRules.maxThighDifference;
+  }
+
+  static bool _thighsLow(SquatObservation sample) {
+    final left = sample.leftThighRise;
+    final right = sample.rightThighRise;
+    return left != null &&
+        right != null &&
+        (left + right) / 2 <= SquatDepthRules.thighRise &&
+        _thighsLevel(sample);
   }
 
   @override
@@ -105,9 +147,10 @@ class SquatCounter implements TrainingRepCounter {
         legsExtended &&
         hipDrop.abs() <= SquatSessionRules.maximumStandingHeightDifference;
     final deep =
-        left <= SquatSessionRules.depthAngle &&
-        right <= SquatSessionRules.depthAngle &&
-        hipDrop >= SquatSessionRules.minimumHipDrop;
+        (left <= SquatSessionRules.depthAngle &&
+            right <= SquatSessionRules.depthAngle &&
+            hipDrop >= SquatSessionRules.minimumHipDrop) ||
+        (_thighsLow(sample) && hipDrop >= SquatDepthRules.hipDrop);
     switch (_phase) {
       case SquatPhase.waitingForStart:
         if (!standing) {
@@ -121,8 +164,9 @@ class SquatCounter implements TrainingRepCounter {
           _topSince = null;
         }
       case SquatPhase.standing:
-        if (left < SquatSessionRules.descentAngle &&
-            right < SquatSessionRules.descentAngle) {
+        if ((left < SquatSessionRules.descentAngle &&
+                right < SquatSessionRules.descentAngle) ||
+            hipDrop >= SquatDepthRules.descentHipDrop) {
           _phase = SquatPhase.descending;
           _missedDepth = false;
           _cycleStarted = time;
@@ -150,7 +194,7 @@ class SquatCounter implements TrainingRepCounter {
           return false;
         }
         _topSince ??= time;
-        if (time - _topSince! >= SquatSessionRules.topStability &&
+        if (time - _topSince! >= SquatDepthRules.returnStability &&
             time - _cycleStarted! >= SquatSessionRules.minimumCycle) {
           _phase = SquatPhase.standing;
           _cycleStarted = null;

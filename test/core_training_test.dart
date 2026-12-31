@@ -7,20 +7,32 @@ import 'package:rivalfit/features/exercise/domain/services/pose_tracking.dart';
 import 'package:rivalfit/features/exercise/presentation/controllers/training_session_controller.dart';
 
 void main() {
-  CoreObservation crunch(int ms, double tilt, {int side = 0}) =>
-      CoreObservation(
-        timestamp: Duration(milliseconds: ms),
-        readiness: const PostureReadiness(true, true, ''),
-        side: side,
-        aligned: true,
-        torsoTilt: tilt,
-        torsoLength: .2,
-        hipHeight: .6,
-        kneeAngle: 78,
-      );
+  CoreObservation crunch(
+    int ms,
+    double tilt, {
+    int side = 0,
+    double hip = .6,
+    double knee = 78,
+  }) => CoreObservation(
+    timestamp: Duration(milliseconds: ms),
+    readiness: const PostureReadiness(true, true, ''),
+    side: side,
+    aligned: true,
+    torsoTilt: tilt,
+    torsoLength: .2,
+    hipHeight: hip,
+    kneeAngle: knee,
+  );
 
   int countReps(CoreCounter counter, Iterable<CoreObservation> samples) =>
       samples.where(counter.observe).length;
+
+  const lying = [
+    BodyPoint(.30, .59, .9),
+    BodyPoint(.55, .60, .9),
+    BodyPoint(.70, .42, .9),
+    BodyPoint(.80, .61, .9),
+  ];
 
   test('crunch counts a complete lift and return once', () {
     final counter = CoreCounter(plank: false)..arm(crunch(0, 4));
@@ -43,6 +55,32 @@ void main() {
     expect(countReps(counter, samples), 20);
   });
 
+  test('continuous crunches count without lying back completely', () {
+    final counter = CoreCounter(plank: false)..arm(crunch(0, 3));
+    var ms = 0;
+    final samples = [
+      for (var i = 0; i < 15; i++)
+        for (final tilt in [16.0, 24.0, 29.0, 29.0, 22.0, 14.0, 11.0])
+          crunch(ms += 200, tilt),
+    ];
+    expect(countReps(counter, samples), 15);
+  });
+
+  test('staying up or lifting the head a little does not count', () {
+    for (final cycle in [
+      [24.0, 28.0, 32.0, 28.0],
+      [4.0, 8.0, 11.0, 8.0],
+    ]) {
+      final counter = CoreCounter(plank: false)..arm(crunch(0, 3));
+      var ms = 0;
+      final samples = [
+        for (var i = 0; i < 15; i++)
+          for (final tilt in cycle) crunch(ms += 150, tilt),
+      ];
+      expect(countReps(counter, samples), 0);
+    }
+  });
+
   test('a full sit-up counts once on its way down', () {
     final counter = CoreCounter(plank: false)..arm(crunch(0, 4));
     var ms = 0;
@@ -55,7 +93,7 @@ void main() {
   });
 
   test('a crunch survives a short bad gap but not a long one', () {
-    for (final (gap, reps) in [(500, 1), (700, 0)]) {
+    for (final (gap, reps) in [(800, 1), (901, 0)]) {
       final counter = CoreCounter(plank: false)..arm(crunch(0, 4));
       counter
         ..observe(crunch(200, 17))
@@ -64,6 +102,38 @@ void main() {
         ..interruptStability();
       expect(countReps(counter, [crunch(500 + gap, 5)]), reps);
     }
+  });
+
+  test('a crunch survives the misplaced legs that follow a slow frame', () {
+    // As recorded on a phone: 0.7 s without a frame, then a false dip and the
+    // hip and knees out of place while the torso keeps rising.
+    final counter = CoreCounter(plank: false)..arm(crunch(0, 5));
+    final samples = [
+      crunch(100, 24),
+      crunch(790, 32, knee: 57),
+      crunch(900, 19, knee: 46, hip: .56),
+      crunch(1000, 29, knee: 31, hip: .53),
+      crunch(1080, 38, knee: 31, hip: .52),
+      crunch(1160, 47, knee: 40),
+      crunch(1240, 57, knee: 53),
+      crunch(1400, 57, knee: 61),
+      crunch(1600, 35, knee: 66),
+      crunch(1700, 22, knee: 72),
+      crunch(1800, 9),
+    ];
+    expect(countReps(counter, samples), 1);
+  });
+
+  test('a lasting change of position starts over', () {
+    final counter = CoreCounter(plank: false)..arm(crunch(0, 5));
+    final samples = [
+      crunch(100, 24),
+      crunch(200, 40),
+      for (var ms = 300; ms <= 900; ms += 100) crunch(ms, 40, hip: .4),
+      crunch(1000, 9, hip: .4),
+      crunch(1100, 5, hip: .4),
+    ];
+    expect(countReps(counter, samples), 0);
   });
 
   test('a partial lift or camera-side change cannot complete a crunch', () {
@@ -93,19 +163,70 @@ void main() {
           plank: true,
         );
     expect(pose(0).readiness.initialPostureReady, isFalse);
+    pose(450);
     expect(pose(550).readiness.initialPostureReady, isTrue);
     // One misread hip is ignored; a sustained one is not.
     expect(pose(650, hip: .40).aligned, isTrue);
     expect(pose(750, hip: .40).aligned, isFalse);
     expect(pose(850).aligned, isFalse);
     expect(pose(950).aligned, isTrue);
-    pose(1050, elbowX: .6);
-    final misplacedElbow = pose(1150, elbowX: .6);
+    for (var ms = 1050; ms <= 1450; ms += 100) {
+      pose(ms);
+    }
+    pose(1550, elbowX: .6);
+    final misplacedElbow = pose(1650, elbowX: .6);
     expect(misplacedElbow.aligned, isFalse);
     expect(
       misplacedElbow.readiness.instruction,
       'Coloca los codos debajo de los hombros.',
     );
+  });
+
+  test('plank names the part of the body to correct', () {
+    String? hint(BodyPoint hip, BodyPoint knee) => CorePoseGate()
+        .evaluate(
+          left: [
+            const BodyPoint(.20, .50, .99),
+            hip,
+            knee,
+            const BodyPoint(.80, .62, .99),
+            const BodyPoint(.20, .64, .99),
+          ],
+          right: const [],
+          timestamp: Duration.zero,
+          aspectRatio: 1,
+          plank: true,
+        )
+        .readiness
+        .instruction;
+    const knee = BodyPoint(.61, .582, .99);
+    expect(
+      hint(const BodyPoint(.42, .544, .99), knee),
+      'Mantén la posición un momento.',
+    );
+    expect(hint(const BodyPoint(.42, .42, .99), knee), 'Baja la cadera.');
+    expect(
+      hint(const BodyPoint(.42, .64, .99), const BodyPoint(.61, .62, .99)),
+      'Sube la cadera.',
+    );
+    expect(
+      hint(const BodyPoint(.40, .58, .99), const BodyPoint(.58, .65, .99)),
+      'Levanta las rodillas del piso.',
+    );
+  });
+
+  test('a correction does not alternate with another one', () {
+    final steady = SteadyHint();
+    String? at(int ms, String? hint) =>
+        steady.update(Duration(milliseconds: ms), hint);
+    for (var ms = 0; ms < 3000; ms += 200) {
+      expect(at(ms, ms % 400 == 0 ? 'Sube' : 'Levanta'), 'Sube');
+    }
+    // A good posture is known at once, and a lasting problem replaces it.
+    expect(at(3000, null), isNull);
+    expect(at(3100, 'Levanta'), 'Sube');
+    expect(at(3500, 'Levanta'), 'Sube');
+    expect(at(3900, 'Levanta'), 'Levanta');
   });
 
   test('plank keeps a posture it would not accept to start', () {
@@ -124,8 +245,8 @@ void main() {
           aspectRatio: 1,
           plank: true,
         );
-    // Hip slightly sagging: about 150 degrees, torso at 34.
-    const sagging = .62;
+    // Hip slightly sagging.
+    const sagging = .59;
     expect(evaluate(CorePoseGate(), 0, sagging).aligned, isFalse);
     final gate = CorePoseGate();
     evaluate(gate, 0, .54);
@@ -153,33 +274,150 @@ void main() {
     expect(timer.total, ms(6600), reason: '5 s after the last long gap');
   });
 
-  test(
-    'plank stays active through 1.2 s and other movements through 0.7 s',
-    () {
-      CoreObservation sample(int ms, {bool aligned = true}) => CoreObservation(
-        timestamp: Duration(milliseconds: ms),
-        readiness: PostureReadiness(true, aligned, ''),
-        side: 0,
-        aligned: aligned,
-        torsoLength: .2,
-      );
-      for (final (movement, limit) in [
-        (TrainingMovement.plank, 1200),
-        (TrainingMovement.crunch, 700),
-      ]) {
-        final session = TrainingSessionController(movement: movement);
-        addTearDown(session.dispose);
-        session.processObservation(sample(0));
-        session.start();
-        session.processObservation(sample(limit, aligned: false));
-        expect(session.phase, TrainingPhase.active);
-        session.processObservation(sample(limit + 1, aligned: false));
-        expect(session.phase, TrainingPhase.recovering);
-      }
-    },
-  );
+  test('floor movements stay active through 1.2 s without a usable frame', () {
+    CoreObservation sample(int ms, {bool aligned = true}) => CoreObservation(
+      timestamp: Duration(milliseconds: ms),
+      readiness: PostureReadiness(true, aligned, ''),
+      side: 0,
+      aligned: aligned,
+      torsoLength: .2,
+    );
+    for (final movement in [TrainingMovement.plank, TrainingMovement.crunch]) {
+      final session = TrainingSessionController(movement: movement);
+      addTearDown(session.dispose);
+      session.processObservation(sample(0));
+      session.start();
+      session.processObservation(sample(1200, aligned: false));
+      expect(session.phase, TrainingPhase.active);
+      session.processObservation(sample(1201, aligned: false));
+      expect(session.phase, TrainingPhase.recovering);
+    }
+  });
 
-  test('the countdown posture tolerates 400 ms, except for squats', () {
+  test('a crunch series resumes after 200 ms lying down again', () {
+    final gate = CorePoseGate();
+    final session = TrainingSessionController(
+      movement: TrainingMovement.crunch,
+    );
+    addTearDown(session.dispose);
+    void feed(int ms, {bool visible = true}) => session.processObservation(
+      gate.evaluate(
+        left: visible ? lying : const [],
+        right: const [],
+        timestamp: Duration(milliseconds: ms),
+        aspectRatio: 1,
+        plank: false,
+      ),
+    );
+    for (var ms = 0; ms <= 300; ms += 100) {
+      feed(ms);
+    }
+    session.start();
+    expect(session.phase, TrainingPhase.active);
+    feed(1600, visible: false);
+    expect(session.phase, TrainingPhase.recovering);
+    feed(1700);
+    feed(1800);
+    expect(session.phase, TrainingPhase.recovering);
+    feed(1900);
+    expect(session.phase, TrainingPhase.active);
+  });
+
+  test('a crunch series resumes with the torso raised', () {
+    final gate = CorePoseGate();
+    final session = TrainingSessionController(
+      movement: TrainingMovement.crunch,
+    );
+    addTearDown(session.dispose);
+    var ms = 0;
+    void feed(double? shoulderY) => session.processObservation(
+      gate.evaluate(
+        left: shoulderY == null
+            ? const []
+            : [BodyPoint(.34, shoulderY, .9), ...lying.skip(1)],
+        right: const [],
+        timestamp: Duration(milliseconds: ms += 100),
+        aspectRatio: 1,
+        plank: false,
+      ),
+    );
+    for (var i = 0; i < 5; i++) {
+      feed(.59);
+    }
+    session.start();
+    for (var i = 0; i < 14; i++) {
+      feed(null);
+    }
+    expect(session.phase, TrainingPhase.recovering);
+    for (var i = 0; i < 3; i++) {
+      feed(.42);
+    }
+    expect(session.phase, TrainingPhase.active);
+    void repeat(List<double> heights) {
+      for (final y in heights) {
+        feed(y);
+      }
+    }
+
+    // Moving without lowering the torso does not count.
+    for (var i = 0; i < 3; i++) {
+      repeat([.42, .39, .35, .33, .33, .36, .40, .42]);
+    }
+    expect(session.reps, 0);
+    repeat([.46, .52, .57, .59]);
+    expect(session.reps, 0);
+    repeat([.57, .52, .46, .42, .42, .46, .52, .57, .59]);
+    expect(session.reps, 1);
+  });
+
+  group('crunch in a small room', () {
+    CoreObservation observe(CorePoseGate gate, int ms, List<BodyPoint> pose) =>
+        gate.evaluate(
+          left: pose,
+          right: const [],
+          timestamp: Duration(milliseconds: ms),
+          aspectRatio: 1,
+          plank: false,
+        );
+    const hiddenAnkle = BodyPoint(1.15, .60, .05);
+
+    test('starts without the ankle when the knees are up', () {
+      final gate = CorePoseGate();
+      final pose = [...lying]..[3] = hiddenAnkle;
+      for (var ms = 0; ms < 300; ms += 100) {
+        observe(gate, ms, pose);
+      }
+      final ready = observe(gate, 300, pose);
+      expect(ready.readiness.initialPostureReady, isTrue);
+      expect(ready.kneeAngle, isNaN);
+      final flat = [...pose]..[2] = const BodyPoint(.75, .60, .9);
+      expect(observe(CorePoseGate(), 0, flat).aligned, isFalse);
+    });
+
+    test('keeps counting while the feet leave the image', () {
+      final gate = CorePoseGate();
+      var ms = 0;
+      observe(gate, ms, lying);
+      final counter = CoreCounter(plank: false)
+        ..arm(observe(gate, ms += 100, lying));
+      var reps = 0;
+      for (var rep = 0; rep < 5; rep++) {
+        for (final y in [.57, .53, .50, .49, .50, .53, .57, .59, .59]) {
+          final sample = observe(gate, ms += 150, [
+            BodyPoint(.32, y, .9),
+            lying[1],
+            lying[2],
+            y < .55 ? hiddenAnkle : lying[3],
+          ]);
+          expect(sample.aligned, isTrue);
+          if (counter.observe(sample)) reps++;
+        }
+      }
+      expect(reps, 5);
+    });
+  });
+
+  test('the countdown posture tolerates 600 ms, except for squats', () {
     TrainingSessionController prepared(TrainingMovement movement) {
       final session = TrainingSessionController(movement: movement);
       addTearDown(session.dispose);
@@ -192,9 +430,9 @@ void main() {
       timestamp: Duration(milliseconds: ms),
       readiness: const PostureReadiness(false, false, ''),
     );
-    crunches.processObservation(lost(400));
+    crunches.processObservation(lost(600));
     expect(crunches.postureReady, isTrue);
-    crunches.processObservation(lost(401));
+    crunches.processObservation(lost(601));
     expect(crunches.postureReady, isFalse);
 
     final squats = prepared(TrainingMovement.squat)..updatePosture(ready: true);
@@ -207,10 +445,10 @@ void main() {
       for (var i = 0; i < 4; i++) BodyPoint(.5, .5, confidence, z),
     ];
     BodySideSelector selector() => BodySideSelector(const [
-      upperBodyConfidence,
-      lowerBodyConfidence,
-      lowerBodyConfidence,
-      lowerBodyConfidence,
+      upperBodyLandmark,
+      lowerBodyLandmark,
+      lowerBodyLandmark,
+      lowerBodyLandmark,
     ]);
     int? select(
       BodySideSelector selector,
@@ -245,12 +483,32 @@ void main() {
     });
 
     test('keeps a landmark that is no longer good enough to start', () {
-      expect(select(selector(), 0, side(.45), const []), isNull);
+      expect(select(selector(), 0, side(.35), const []), isNull);
       final sides = selector();
       expect(select(sides, 0, side(.6), const []), 0);
-      expect(select(sides, 100, side(.45), const []), 0);
-      expect(select(sides, 200, side(.3), const []), isNull);
+      expect(select(sides, 100, side(.35), const []), 0);
+      expect(select(sides, 200, side(.15), const []), isNull);
     });
+  });
+
+  test('plank without a visible ankle needs the knees off the floor', () {
+    bool aligned(double hipY, double kneeY) => CorePoseGate()
+        .evaluate(
+          left: [
+            const BodyPoint(.35, .48, .9),
+            BodyPoint(.60, hipY, .9),
+            BodyPoint(.82, kneeY, .9),
+            const BodyPoint(1.1, .62, .05),
+            const BodyPoint(.36, .64, .9),
+          ],
+          right: const [],
+          timestamp: Duration.zero,
+          aspectRatio: 1,
+          plank: true,
+        )
+        .aligned;
+    expect(aligned(.52, .56), isTrue);
+    expect(aligned(.56, .63), isFalse);
   });
 
   test('personal results retain their units without league eligibility', () {

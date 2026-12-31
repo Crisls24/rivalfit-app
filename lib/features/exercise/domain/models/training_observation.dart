@@ -10,6 +10,9 @@ class TrainingObservation {
 abstract interface class TrainingRepCounter {
   Enum get phase;
   String get instruction;
+
+  /// The last attempt ended without counting; [instruction] says why.
+  bool get missedRep;
   bool isUsable(TrainingObservation sample);
   void arm(covariant TrainingObservation sample);
   bool observe(covariant TrainingObservation sample);
