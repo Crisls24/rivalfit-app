@@ -7,8 +7,8 @@ import 'package:rivalfit/features/league/domain/repositories/league_repository.d
 class DemoLeagueRepository implements LeagueRepository {
   DemoLeagueRepository(
     this._currentUserId, {
-    bool asMember = const bool.fromEnvironment('LEAGUE_DEMO_MEMBER'),
-  }) : _asMember = asMember;
+    this._asMember = const bool.fromEnvironment('LEAGUE_DEMO_MEMBER'),
+  });
 
   final String? Function() _currentUserId;
   final bool _asMember;
