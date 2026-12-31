@@ -3,12 +3,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/core/images/saved_photo.dart';
 import 'package:rivalfit/core/notifications/league_push.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart'
     show FitnessLevel;
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:rivalfit/features/exercise/data/datasources/training_session_file_store.dart';
 import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
+import 'package:rivalfit/features/league/presentation/controllers/league_providers.dart';
+import 'package:rivalfit/features/profile/data/weight_file_store.dart';
 import 'package:rivalfit/features/profile/presentation/pages/edit_profile_page.dart';
 import 'package:rivalfit/features/profile/presentation/profile_alias.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -116,6 +119,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
       if (client.auth.currentUser?.id != owner) {
         throw Exception('Cambió la cuenta');
       }
+      final leagueStore = ref.read(leagueFileStoreProvider);
       final activeStore = ref
           .read(trainingSessionRepositoryProvider)
           .valueOrNull
@@ -132,13 +136,17 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           await client.auth.signOut(scope: SignOutScope.local);
         }
       } finally {
+        final root = await getApplicationDocumentsDirectory();
         final store = activeStore?.ownerId == owner
             ? activeStore!
             : TrainingSessionFileStore(
-                root: await getApplicationDocumentsDirectory(),
+                root: root,
                 ownerId: owner,
               );
         await store.clear();
+        await WeightFileStore(root: root, ownerId: owner).clear();
+        await leagueStore?.clear(owner);
+        await PhotoStore.shared.clear();
       }
     });
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:rivalfit/features/league/data/datasources/league_file_store.dart';
 import 'package:rivalfit/features/league/domain/models/league.dart';
 import 'package:rivalfit/features/league/domain/repositories/league_repository.dart';
 
@@ -85,6 +86,13 @@ class LeagueState {
 
 class LeagueController extends StateNotifier<LeagueState> {
   final LeagueRepository _repo;
+
+  /// Keeps the last league on the phone, under the account in [_owner].
+  final LeagueFileStore? _store;
+  final String? Function()? _owner;
+
+  /// When the server last confirmed the league and ranking in [state].
+  DateTime? _updatedAt;
   ({String leagueId, Uint8List bytes, String fileName})? _pendingPhoto;
   bool _savingPhoto = false;
   Object? _rankingRequest;
@@ -103,7 +111,8 @@ class LeagueController extends StateNotifier<LeagueState> {
   /// True while creating or leaving: both decide the league on their own.
   bool _changingLeague = false;
 
-  LeagueController(this._repo) : super(const LeagueState());
+  LeagueController(this._repo, {this._store, this._owner})
+    : super(const LeagueState());
 
   bool _isCurrent(Object account) => mounted && identical(account, _account);
 
@@ -112,6 +121,7 @@ class LeagueController extends StateNotifier<LeagueState> {
   void resetForAccount({required bool keepInvitation}) {
     if (!mounted) return;
     _account = Object();
+    _updatedAt = null;
     _localChanges++;
     _dropRefresh();
     _rankingRequest = null;
@@ -123,6 +133,55 @@ class LeagueController extends StateNotifier<LeagueState> {
     state = LeagueState(
       pendingJoinCode: keepInvitation ? state.pendingJoinCode : null,
     );
+  }
+
+  void _remember() {
+    final owner = _owner?.call();
+    final league = state.league;
+    final updatedAt = _updatedAt;
+    if (owner == null || league == null || updatedAt == null) return;
+    unawaited(
+      _store?.save(owner, (
+        league: league,
+        ranking: state.ranking,
+        savedAt: updatedAt,
+      )),
+    );
+  }
+
+  void _forget() {
+    _updatedAt = null;
+    final owner = _owner?.call();
+    if (owner != null) unawaited(_store?.clear(owner));
+  }
+
+  /// Shows the league kept on the phone until the server answers.
+  Future<void> _showSaved(Object request) async {
+    final owner = _owner?.call();
+    if (owner == null || state.league != null) return;
+    final changes = _localChanges;
+    final saved = await _store?.load(owner);
+    if (saved == null ||
+        !mounted ||
+        !identical(_refreshRequest, request) ||
+        changes != _localChanges ||
+        state.status != LeagueStatus.loading) {
+      return;
+    }
+    _updatedAt = saved.savedAt;
+    state = state.copyWith(
+      status: LeagueStatus.loaded,
+      league: saved.league,
+      ranking: saved.ranking,
+    );
+  }
+
+  String get _refreshFailure {
+    const failed = 'No pudimos actualizar tu liga.';
+    final at = _updatedAt;
+    return at == null
+        ? failed
+        : '$failed Estos datos son ${_when(at, DateTime.now())} y pueden no estar al día.';
   }
 
   void _dropRefresh() {
@@ -151,7 +210,9 @@ class LeagueController extends StateNotifier<LeagueState> {
     }
 
     var changes = _localChanges;
-    var me = await _repo.getMyLeague();
+    final answer = _repo.getMyLeague();
+    final showingSaved = inBackground ? null : _showSaved(request);
+    var me = await answer;
     while (mounted &&
         identical(_refreshRequest, request) &&
         changes != _localChanges) {
@@ -161,8 +222,15 @@ class LeagueController extends StateNotifier<LeagueState> {
     }
     if (!mounted || !identical(_refreshRequest, request)) return;
     if (me.error != null) {
-      state = inBackground && state.league != null
-          ? state.copyWith(refreshError: 'No pudimos actualizar tu liga.')
+      if (showingSaved != null) {
+        await showingSaved;
+        if (!mounted || !identical(_refreshRequest, request)) return;
+      }
+      state = state.league != null
+          ? state.copyWith(
+              status: LeagueStatus.loaded,
+              refreshError: _refreshFailure,
+            )
           : state.copyWith(
               status: LeagueStatus.error,
               errorMessage: me.error!.message,
@@ -172,6 +240,7 @@ class LeagueController extends StateNotifier<LeagueState> {
     final league = me.league;
     final sameLeague = league?.id == state.league?.id;
     if (!sameLeague) _pendingPhoto = null;
+    if (!sameLeague) _updatedAt = null;
     state = state.copyWith(
       status: LeagueStatus.loaded,
       league: league,
@@ -181,7 +250,10 @@ class LeagueController extends StateNotifier<LeagueState> {
       photoError: sameLeague ? state.photoError : null,
       refreshError: null,
     );
-    if (league == null) return;
+    if (league == null) {
+      _forget();
+      return;
+    }
     await loadRanking();
     // When a request was already running, loadRanking only queued this one.
     await _rankingRun;
@@ -214,7 +286,12 @@ class LeagueController extends StateNotifier<LeagueState> {
         rankingLoading: false,
         rankingError: ranking.error?.message,
         ranking: ranking.error == null ? ranking.items : state.ranking,
+        refreshError: ranking.error == null ? null : state.refreshError,
       );
+      if (ranking.error == null) {
+        _updatedAt = DateTime.now();
+        _remember();
+      }
       return;
     } while (true);
   }
@@ -286,6 +363,7 @@ class LeagueController extends StateNotifier<LeagueState> {
         final league = refreshed.league!;
         if (league.photoUrl != null || league.photoBytes != null) {
           state = state.copyWith(league: league);
+          _remember();
         }
       }
       return null;
@@ -368,6 +446,7 @@ class LeagueController extends StateNotifier<LeagueState> {
       return result.error!.message;
     }
     _localChanges++;
+    _forget();
     state = state.copyWith(
       status: LeagueStatus.loading,
       joinInProgress: false,
@@ -391,6 +470,7 @@ class LeagueController extends StateNotifier<LeagueState> {
     final league = state.league;
     if (league?.id == leagueId) {
       state = state.copyWith(league: league!.withChallenge(challenge));
+      _remember();
     }
     return null;
   }
@@ -416,6 +496,7 @@ class LeagueController extends StateNotifier<LeagueState> {
     }
     _localChanges++;
     _pendingPhoto = null;
+    _forget();
     // The league is gone even if the reload below fails.
     state = state.copyWith(
       league: null,
@@ -444,4 +525,15 @@ class LeagueController extends StateNotifier<LeagueState> {
     }
     return code;
   }
+}
+
+String _when(DateTime at, DateTime now) {
+  const months = [
+    'ene', 'feb', 'mar', 'abr', 'may', 'jun', //
+    'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+  ];
+  final time = '${at.hour}:${at.minute.toString().padLeft(2, '0')}';
+  return at.year == now.year && at.month == now.month && at.day == now.day
+      ? 'de hoy a las $time'
+      : 'del ${at.day} ${months[at.month - 1]} a las $time';
 }
