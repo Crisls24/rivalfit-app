@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../exercise/domain/models/saved_training_session.dart';
 import '../../exercise/domain/models/training_session.dart';
 import '../../exercise/presentation/controllers/training_storage_providers.dart';
+import 'rank_tiers.dart';
 
 final trainingProgressProvider = Provider.autoDispose(
   (ref) => ref
@@ -11,15 +12,6 @@ final trainingProgressProvider = Provider.autoDispose(
 );
 
 class TrainingProgress {
-  static const ranks = [
-    'Novato',
-    'Principiante',
-    'Intermedio',
-    'Avanzado',
-    'Maestro',
-  ];
-  static const thresholds = [0, 50, 500, 2000, 10000];
-
   final int confirmedReps;
   final int pendingReps;
   final int legReps;
@@ -89,15 +81,15 @@ class TrainingProgress {
     );
   }
 
-  int get level => thresholds.lastIndexWhere((value) => confirmedReps >= value);
-  String get rank => ranks[level];
-  bool get atMaximum => level == ranks.length - 1;
-  double get fraction => atMaximum
-      ? 1
-      : (confirmedReps - thresholds[level]) /
-            (thresholds[level + 1] - thresholds[level]);
+  int get level => rankProgress(globalRanks, confirmedReps).level;
+  RankTier get tier => globalRanks[level];
+  String get rank => tier.name;
+  bool get atMaximum => level == globalRanks.length - 1;
+  double get fraction => rankProgress(globalRanks, confirmedReps).fraction;
   String get rankCaption => atMaximum
-      ? '$confirmedReps repeticiones confirmadas'
-      : '$confirmedReps de ${thresholds[level + 1]} reps para ${ranks[level + 1]}';
-  List<String> get trophies => [if (confirmedReps >= thresholds[2]) 'Guerrero'];
+      ? '${groupedReps(confirmedReps)} repeticiones confirmadas'
+      : '${groupedReps(confirmedReps)} de '
+            '${groupedReps(globalRanks[level + 1].minReps)} reps para '
+            '${globalRanks[level + 1].name}';
+  List<String> get trophies => [if (confirmedReps >= 500) 'Guerrero'];
 }

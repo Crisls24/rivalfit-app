@@ -22,7 +22,7 @@ void main() {
     expect(find.text('0 reps confirmadas'), findsOneWidget);
     expect(find.text('Sin entrenar'), findsOneWidget);
     expect(find.text('1 rep para Bronce'), findsOneWidget);
-    final body = tester.getRect(find.byType(Image));
+    final body = tester.getRect(find.byType(MuscleBodyMap));
     await tester.tapAt(
       body.topLeft + Offset(body.width * 0.5, body.height * 0.34),
     );
@@ -59,7 +59,7 @@ void main() {
 
     expect(find.text('1 reps confirmadas'), findsOneWidget);
     expect(find.text('Bronce'), findsOneWidget);
-    expect(find.text('Bronce alcanzado'), findsOneWidget);
+    expect(find.text('49 más para Plata'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(ChoiceChip, 'Abdomen'));
     await tester.pumpAndSettle();

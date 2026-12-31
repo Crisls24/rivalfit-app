@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../rank_tiers.dart';
 import '../training_progress.dart';
 import '../../../exercise/presentation/controllers/training_storage_providers.dart';
 
@@ -8,6 +9,7 @@ import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:rivalfit/app/widgets/app_card.dart';
 import 'package:rivalfit/features/home/presentation/widgets/muscle_map_card.dart';
 import 'package:rivalfit/features/home/presentation/widgets/progress_emblem.dart';
+import 'package:rivalfit/features/home/presentation/widgets/ranks_sheet.dart';
 
 class ProgressView extends ConsumerWidget {
   final List<String> earnedTrophies;
@@ -63,9 +65,20 @@ class ProgressView extends ConsumerWidget {
                 reps: progress.coreReps,
                 plankSeconds: progress.plankSeconds,
               ),
+              onRankTap: (group, reps) => showMuscleRanksSheet(
+                context,
+                group: group,
+                reps: state.hasValue ? reps : null,
+              ),
             ),
             const SizedBox(height: 24),
-            _RankCard(progress: progress),
+            _RankCard(
+              progress: progress,
+              onTap: () => showGlobalRanksSheet(
+                context,
+                progress: state.hasValue ? progress : null,
+              ),
+            ),
             const SizedBox(height: 24),
             const Text(
               'Insignias',
@@ -93,21 +106,19 @@ class ProgressView extends ConsumerWidget {
 
 class _RankCard extends StatelessWidget {
   final TrainingProgress progress;
-  const _RankCard({required this.progress});
+  final VoidCallback onTap;
+  const _RankCard({required this.progress, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     return AppCard(
+      onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const ProgressEmblem(
-                icon: Icons.bolt_rounded,
-                finish: ProgressEmblemFinish.volt,
-                size: 46,
-              ),
+              RankEmblem(tier: progress.tier, size: 72),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -163,6 +174,8 @@ class _RankCard extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
+          const SizedBox(height: 10),
+          const SeeRanksLabel(color: AppColors.carbon),
         ],
       ),
     );
