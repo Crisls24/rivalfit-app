@@ -27,6 +27,7 @@ class MainActivity : FlutterActivity() {
     private var permissionRequest: MethodChannel.Result? = null
     private var trainingTones: ToneGenerator? = null
     private var trainingChannel: MethodChannel? = null
+    private var trainingVoice: TrainingVoice? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -34,6 +35,17 @@ class MainActivity : FlutterActivity() {
         configureSteps(flutterEngine)
         trainingChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rivalfit/training_audio")
         trainingChannel?.setMethodCallHandler { call, result ->
+            val sentence = call.arguments as? String
+            if (call.method == "speak" && sentence != null) {
+                val voice = trainingVoice ?: TrainingVoice(this).also { trainingVoice = it }
+                voice.speak(sentence, result)
+                return@setMethodCallHandler
+            }
+            if (call.method == "stopSpeaking") {
+                trainingVoice?.stop()
+                result.success(null)
+                return@setMethodCallHandler
+            }
             val cue = when (call.method) {
                 "start" -> ToneGenerator.TONE_PROP_ACK to 180
                 "ready" -> ToneGenerator.TONE_PROP_BEEP2 to 110
@@ -201,6 +213,8 @@ class MainActivity : FlutterActivity() {
         stepStream = null
         trainingChannel?.setMethodCallHandler(null)
         trainingChannel = null
+        trainingVoice?.release()
+        trainingVoice = null
         trainingTones?.release()
         trainingTones = null
         super.cleanUpFlutterEngine(flutterEngine)

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../controllers/training_session_controller.dart';
 import '../controllers/training_camera_controller.dart';
@@ -18,6 +19,8 @@ import '../../data/repositories/training_session_repository.dart';
 import '../../domain/models/saved_training_session.dart';
 import '../../domain/models/training_goal.dart';
 import '../../domain/models/training_session.dart';
+import '../../domain/services/pose_log.dart';
+import '../../domain/services/training_voice_coach.dart';
 
 typedef RoutineSessionStep = ({
   String progress,
@@ -57,6 +60,7 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
     with WidgetsBindingObserver {
   late final _session = TrainingSessionController(movement: widget.movement);
   bool get _isPlank => widget.movement == TrainingMovement.plank;
+  bool get _isSquat => widget.movement == TrainingMovement.squat;
   int get _measurement =>
       _isPlank ? _session.holdDuration.inSeconds : _session.reps;
   String get _unit => _isPlank
@@ -84,6 +88,9 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
   Timer? _countdown;
   int? _seconds;
   int _previousReps = 0;
+  int _previousMissedReps = 0;
+  late final _voice = TrainingVoiceCoach(speak: _speak, stop: _stopSpeaking);
+  bool _voiceMissing = false;
   bool _celebrating = false;
   Timer? _repFeedbackTimer;
 
@@ -110,6 +117,7 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
       final audio = await _preferences.getBool(_audioKey) ?? true;
       if (!mounted) return;
       setState(() => _audioEnabled = audio);
+      _refreshVoice();
     } on Exception {
       // The audio toggle remains available without stored preferences.
     }
@@ -162,6 +170,73 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
     }
   }
 
+  Future<void> _speak(String text) async {
+    if (_voiceMissing) return;
+    final available = await _audioChannel
+        .invokeMethod<bool>('speak', text)
+        // The engine is another app and may never answer.
+        .timeout(const Duration(seconds: 12), onTimeout: () => true);
+    if (available != false || !mounted) return;
+    _voiceMissing = true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Tu teléfono no tiene voz en español. Instálala en los ajustes de '
+          'texto a voz para escuchar las indicaciones.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _stopSpeaking() =>
+      _audioChannel.invokeMethod<void>('stopSpeaking');
+
+  bool get _canSpeak =>
+      _audioEnabled &&
+      _foreground &&
+      _cameraRequested &&
+      _camera.status == TrainingCameraStatus.ready;
+
+  /// The same advice shown on screen, as it should be heard from a distance.
+  VoiceCue? get _voiceCue {
+    final feedback = _session.feedback;
+    final text = feedback == 'Fuera de cuadro'
+        ? 'Te perdí de vista. Vuelve a colocarte frente a la cámara.'
+        : feedback;
+    return switch (_session.phase) {
+      TrainingPhase.preparation
+          when _autoStart && _seconds == null && !_session.postureReady =>
+        VoiceCue.correction(text),
+      TrainingPhase.recovering => VoiceCue.correction(text),
+      TrainingPhase.active when _session.needsCorrection =>
+        VoiceCue.correction(text),
+      // The reason was already spoken when the rep was missed.
+      TrainingPhase.active when _session.lastRepMissed => null,
+      TrainingPhase.active => VoiceCue.guidance(
+        _isPlank ? 'Vas bien, mantente así.' : text,
+      ),
+      _ => null,
+    };
+  }
+
+  void _refreshVoice() {
+    final phase = _session.phase;
+    if (_session.endedAfterTrackingLoss && _audioEnabled && _foreground) {
+      // The camera is closing; let the voice say why the series ended.
+      _voice.update(null);
+    } else if (!_canSpeak ||
+        phase == TrainingPhase.paused ||
+        phase == TrainingPhase.finished) {
+      _voice.silence();
+    } else {
+      _voice.update(_voiceCue);
+    }
+  }
+
+  void _announce(String text, {bool interrupt = false}) {
+    if (_canSpeak) _voice.announce(text, interrupt: interrupt);
+  }
+
   bool get _canStart =>
       _foreground &&
       _cameraRequested &&
@@ -178,6 +253,7 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
     if (_countdown != null) return;
     setState(() => _seconds = 3);
     unawaited(_playCue('ready'));
+    _announce('Postura lista, mantente así.', interrupt: true);
     _countdown = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!_canStart) {
         _cancelCountdown();
@@ -272,11 +348,17 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
     } else {
       _session.updatePosture(ready: false);
     }
+    _refreshVoice();
   }
 
   void _onSessionChanged() {
     _refreshCountdown();
+    _refreshVoice();
     final phase = _session.phase;
+    if (_session.missedReps > _previousMissedReps) {
+      _announce('Esa no contó. ${_session.feedback}');
+    }
+    _previousMissedReps = _session.missedReps;
     if (phase != TrainingPhase.active) {
       _repFeedbackTimer?.cancel();
       _repFeedbackTimer = null;
@@ -295,12 +377,18 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
           (previous == TrainingPhase.preparation ||
               previous == TrainingPhase.recovering)) {
         unawaited(_playCue('start'));
+        if (previous == TrainingPhase.recovering) {
+          _announce('Listo, continúa.', interrupt: true);
+        }
       } else if (previous == TrainingPhase.active &&
           phase == TrainingPhase.recovering) {
         unawaited(_playCue('lost'));
       }
       unawaited(_saveSnapshot());
       if (phase == TrainingPhase.finished) {
+        if (_session.endedAfterTrackingLoss) {
+          _announce('Serie terminada. No pude seguir tu postura.');
+        }
         unawaited(
           _camera.deactivate().then((_) {
             if (mounted) widget.routine?.prepareNext();
@@ -332,6 +420,7 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
         _session.updatePosture(ready: false);
       }
       unawaited(_camera.deactivate());
+      _refreshVoice();
     } else if (_cameraRequested &&
         _session.phase != TrainingPhase.finished &&
         _session.phase != TrainingPhase.paused) {
@@ -350,6 +439,7 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
     _checkpointTimer?.cancel();
     _countdown?.cancel();
     _repFeedbackTimer?.cancel();
+    _voice.dispose();
     _session.removeListener(_onSessionChanged);
     _camera.removeListener(_onCameraChanged);
     _camera.dispose();
@@ -449,6 +539,23 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
     if (action == 'finish') _session.finish();
   }
 
+  /// Test builds only: joint positions as numbers, without images.
+  Future<void> _sharePoseLog() async {
+    final log = _camera.poseLog;
+    if (log.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Aún no hay datos de la cámara.')),
+      );
+      return;
+    }
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile.fromData(log.export(), mimeType: 'text/plain')],
+        fileNameOverrides: ['rivalfit-${log.movement}.txt'],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(trainingSessionRepositoryProvider);
@@ -518,6 +625,12 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
                       icon: const Icon(Icons.help_outline_rounded),
                       onPressed: _showSetupGuide,
                     ),
+                  if (poseLogEnabled && _cameraRequested && !_isSquat)
+                    IconButton(
+                      tooltip: 'Compartir diagnóstico',
+                      icon: const Icon(Icons.bug_report_outlined),
+                      onPressed: _sharePoseLog,
+                    ),
                   if (!finished)
                     IconButton(
                       tooltip: _audioEnabled
@@ -530,6 +643,7 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
                       ),
                       onPressed: () {
                         setState(() => _audioEnabled = !_audioEnabled);
+                        _refreshVoice();
                         unawaited(_savePreference(_audioKey, _audioEnabled));
                       },
                     ),
@@ -559,6 +673,7 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
                                 : TrainingSetupGuide(
                                     movement: widget.movement,
                                     onStart: _openCamera,
+                                    audioEnabled: _audioEnabled,
                                     takeDemo: widget.routine?.takeDemo,
                                   ),
                           ),
@@ -784,6 +899,8 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
           _isPlank
               ? 'No se registró tiempo en postura.'
               : 'Esta serie quedó sin repeticiones.',
+        SavedSessionState.personal when record!.synced =>
+          'Guardada en tu cuenta',
         SavedSessionState.personal => 'Guardada en este teléfono',
         SavedSessionState.confirmed => 'Sesión sincronizada',
         SavedSessionState.rejected =>
