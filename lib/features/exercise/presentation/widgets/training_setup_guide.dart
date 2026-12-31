@@ -13,11 +13,13 @@ class TrainingSetupGuide extends StatefulWidget {
     super.key,
     required this.movement,
     required this.onStart,
+    this.audioEnabled = true,
     this.takeDemo,
   });
 
   final TrainingMovement movement;
   final VoidCallback onStart;
+  final bool audioEnabled;
   final TrainingDemo? Function()? takeDemo;
 
   @override
@@ -73,6 +75,17 @@ class _TrainingSetupGuideState extends State<TrainingSetupGuide>
       _videoUnavailable = false;
       _pausedByUser = false;
       _loadDemo();
+    } else if (oldWidget.audioEnabled != widget.audioEnabled &&
+        _video?.value.isInitialized == true) {
+      unawaited(_setDemoVolume(_video!));
+    }
+  }
+
+  Future<void> _setDemoVolume(VideoPlayerController video) async {
+    try {
+      await video.setVolume(widget.audioEnabled ? 1 : 0);
+    } on Exception {
+      // A player being released can no longer accept settings.
     }
   }
 
@@ -83,7 +96,7 @@ class _TrainingSetupGuideState extends State<TrainingSetupGuide>
       !_pausedByUser &&
       ModalRoute.isCurrentOf(context) != false;
 
-  /// Plays the demo muted and in a loop unless the user paused it.
+  /// Plays the demo in a loop, with its voice if enabled, unless the user paused it.
   Future<void> _playDemo() async {
     final video = _video;
     if (video == null ||
@@ -95,7 +108,7 @@ class _TrainingSetupGuideState extends State<TrainingSetupGuide>
     final request = ++_playRequest;
     try {
       await video.setLooping(true);
-      await video.setVolume(0);
+      await video.setVolume(widget.audioEnabled ? 1 : 0);
       if (request == _playRequest && identical(_video, video) && _canPlay) {
         await video.play();
       }
@@ -189,15 +202,15 @@ class _TrainingSetupGuideState extends State<TrainingSetupGuide>
         'Baja la cadera y vuelve a subir',
       ),
       TrainingMovement.pushUp => (
-        'Apóyalo en el piso, casi de perfil (máximo 20° en diagonal). Deja visibles las manos y los pies.',
+        'Apóyalo en el piso, en diagonal, con tu cabeza hacia el teléfono. Deja visibles la cara, las manos y las rodillas.',
         'Baja el pecho y vuelve a subir',
       ),
       TrainingMovement.crunch => (
-        'Apóyalo en el piso, en diagonal. Deja visibles los hombros, la cadera y los pies.',
+        'Apóyalo en el piso, de lado. Siéntate con las rodillas flexionadas y recuéstate cuando aparezca tu esqueleto.',
         'Eleva los hombros y baja con control',
       ),
       TrainingMovement.plank => (
-        'Apóyalo en el piso, en diagonal. Deja visibles el torso y los pies.',
+        'Apóyalo en el piso, en diagonal. Deja visibles la cara, el torso y las rodillas.',
         'Alinea hombros, cadera y tobillos',
       ),
     };

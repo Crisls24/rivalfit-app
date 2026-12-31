@@ -4,7 +4,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../domain/models/training_session.dart';
 
-/// A muted guide that can be initialized before its widget is mounted.
+/// A guide that can be initialized before its widget is mounted.
 class TrainingDemo {
   TrainingDemo(this.movement)
     : controller = VideoPlayerController.asset(
@@ -14,7 +14,7 @@ class TrainingDemo {
           TrainingMovement.crunch => 'Video_Abdominal.mp4',
           TrainingMovement.plank => 'Video_Plancha.mp4',
         }}',
-        // A silent demo must not stop the user's music.
+        // The demo starts by itself, so it must not stop the user's music.
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
       ) {
     ready = controller.initialize().then(

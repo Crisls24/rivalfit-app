@@ -55,22 +55,24 @@ class _FakePlayer extends VideoPlayerPlatform {
 }
 
 void main() {
-  testWidgets('the demo plays by itself, muted and looping', (tester) async {
+  testWidgets('the demo plays by itself in a loop with its voice', (
+    tester,
+  ) async {
     final previous = VideoPlayerPlatform.instance;
     final player = _FakePlayer();
     VideoPlayerPlatform.instance = player;
     addTearDown(() => VideoPlayerPlatform.instance = previous);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TrainingSetupGuide(
-            movement: TrainingMovement.pushUp,
-            onStart: () {},
-          ),
+    Widget app({bool audioEnabled = true}) => MaterialApp(
+      home: Scaffold(
+        body: TrainingSetupGuide(
+          audioEnabled: audioEnabled,
+          movement: TrainingMovement.pushUp,
+          onStart: () {},
         ),
       ),
     );
+    await tester.pumpWidget(app());
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -80,8 +82,13 @@ void main() {
     expect(player.calls, contains('play'));
     expect(
       player.calls.lastWhere((call) => call.startsWith('volume')),
-      'volume 0.0',
+      'volume 1.0',
     );
+
+    // The sound button also silences a demo that is already playing.
+    await tester.pumpWidget(app(audioEnabled: false));
+    await tester.pump();
+    expect(player.calls.last, 'volume 0.0');
     expect(find.byTooltip('Pausar demostración'), findsOneWidget);
 
     // A manual pause is respected when the app returns to the foreground.
