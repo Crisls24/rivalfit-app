@@ -10,6 +10,7 @@ import '../../../league/presentation/controllers/league_providers.dart';
 import '../tabs/training_view.dart';
 
 import 'package:rivalfit/features/league/presentation/pages/league_view.dart';
+import 'package:rivalfit/features/profile/presentation/weight_history.dart';
 
 /// Shell principal de la app. Una barra inferior navega entre las 4 secciones:
 /// Entrenar, Liga/amigos, Mi progreso y Perfil. Las pestañas visitadas
@@ -74,6 +75,8 @@ class _HomePageState extends ConsumerState<HomePage> {
         ref.read(leagueControllerProvider.notifier).loadRanking();
       }
     });
+    // Uploads weights recorded offline from any tab.
+    ref.listen(weightRepositoryProvider, (_, _) {});
     final tabs = [
       TrainingView(onGoToLeague: () => _selectTab(1)),
       const LeagueView(),

@@ -103,11 +103,11 @@ void main() {
                 },
               );
             }),
-            weightHistoryProvider.overrideWith((ref) async {
+            weightHistoryProvider.overrideWith((ref) async* {
               final entries = ref.watch(history);
               historyLoads++;
               await historyReady.future;
-              return entries;
+              yield entries;
             }),
             saveWeightEntryProvider.overrideWithValue((userId, kg) async {
               expect(userId, 'profile-user');
