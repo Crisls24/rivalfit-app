@@ -23,14 +23,18 @@ extension on LeagueMember {
   MuscleGroup? get featured {
     final chest = chestArmReps ?? 0;
     final legs = legReps ?? 0;
-    if (chest == 0 && legs == 0) return null;
+    final core = coreTotal ?? 0;
+    if (chest == 0 && legs == 0 && core == 0) return null;
+    if (core > chest && core > legs) return MuscleGroup.core;
     return chest >= legs ? MuscleGroup.chestArms : MuscleGroup.legs;
   }
 
   bool get hasMap => legReps != null && chestArmReps != null;
   String get groupLabel =>
       featured?.label ?? (hasMap ? 'Sin entrenar' : 'Sin datos');
-  MuscleRank get rank => MuscleRank(math.max(legReps ?? 0, chestArmReps ?? 0));
+  MuscleRank get rank => MuscleRank(
+    math.max(coreTotal ?? 0, math.max(legReps ?? 0, chestArmReps ?? 0)),
+  );
 }
 
 class LeagueStandings extends StatelessWidget {
@@ -190,6 +194,7 @@ class _PodiumEntry extends StatelessWidget {
                     child: MuscleBodyMap(
                       legReps: member.legReps ?? 0,
                       chestArmReps: member.chestArmReps ?? 0,
+                      coreReps: member.coreTotal ?? 0,
                     ),
                   ),
                 ),
@@ -508,6 +513,7 @@ class _LeagueMemberPage extends StatelessWidget {
                 MuscleMapCard(
                   legReps: member.legReps!,
                   chestArmReps: member.chestArmReps!,
+                  coreTotal: member.coreTotal,
                   initialGroup: member.featured ?? MuscleGroup.legs,
                 )
               else

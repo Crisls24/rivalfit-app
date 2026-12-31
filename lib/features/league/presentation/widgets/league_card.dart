@@ -69,6 +69,7 @@ class JoinedLeagueView extends ConsumerWidget {
               position: m.position,
               legReps: m.legReps,
               chestArmReps: m.chestArmReps,
+              coreTotal: m.coreTotal,
               lastSession: m.lastSession,
               dailyAward: m.dailyAward,
             )
@@ -109,6 +110,7 @@ class JoinedLeagueView extends ConsumerWidget {
                 position: m.position,
                 legReps: progress.legReps,
                 chestArmReps: progress.chestArmReps,
+                coreTotal: m.coreTotal,
                 dailyAward: m.dailyAward,
                 lastSession: last == null
                     ? null

@@ -317,15 +317,22 @@ class _FriendMuscleMap extends StatefulWidget {
 }
 
 class _FriendMuscleMapState extends State<_FriendMuscleMap> {
-  static const _groups = [MuscleGroup.legs, MuscleGroup.chestArms];
+  static const _groups = [
+    MuscleGroup.legs,
+    MuscleGroup.chestArms,
+    MuscleGroup.core,
+  ];
   late MuscleGroup _selected =
       widget.featured ??
       (widget.friend.legReps == null
           ? MuscleGroup.chestArms
           : MuscleGroup.legs);
 
-  int? _reps(LeagueMember? member, MuscleGroup group) =>
-      group == MuscleGroup.legs ? member?.legReps : member?.chestArmReps;
+  int? _reps(LeagueMember? member, MuscleGroup group) => switch (group) {
+    MuscleGroup.legs => member?.legReps,
+    MuscleGroup.core => member?.coreTotal,
+    _ => member?.chestArmReps,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -334,13 +341,17 @@ class _FriendMuscleMapState extends State<_FriendMuscleMap> {
     final reps = _reps(friend, _selected);
     final ownReps = _reps(widget.own, _selected);
     final rank = MuscleRank(reps ?? 0);
+    final isCore = _selected == MuscleGroup.core;
     return _Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text('Mapa muscular', style: _title),
           if (groups.isNotEmpty) ...[
-            const Text('Historial de Liga', style: _detail),
+            Text(
+              isCore ? 'Historial personal' : 'Historial de Liga',
+              style: _detail,
+            ),
             const SizedBox(height: 5),
             Wrap(
               spacing: 8,
@@ -385,6 +396,7 @@ class _FriendMuscleMapState extends State<_FriendMuscleMap> {
                     child: MuscleBodyMap(
                       legReps: friend.legReps ?? 0,
                       chestArmReps: friend.chestArmReps ?? 0,
+                      coreReps: friend.coreTotal ?? 0,
                       selected: reps == null ? null : _selected,
                     ),
                   ),
@@ -403,13 +415,20 @@ class _FriendMuscleMapState extends State<_FriendMuscleMap> {
                         children: [
                           Semantics(
                             container: true,
-                            label: '$reps reps confirmadas',
+                            label: isCore
+                                ? '$reps reps y segundos'
+                                : '$reps reps confirmadas',
                             excludeSemantics: true,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text('$reps', style: _score),
-                                const Text('Reps confirmadas', style: _detail),
+                                Text(
+                                  isCore
+                                      ? 'Reps y segundos'
+                                      : 'Reps confirmadas',
+                                  style: _detail,
+                                ),
                               ],
                             ),
                           ),
@@ -430,7 +449,10 @@ class _FriendMuscleMapState extends State<_FriendMuscleMap> {
                           ),
                           if (ownReps != null) ...[
                             const SizedBox(height: 9),
-                            Text('Tú · $ownReps reps', style: _detail),
+                            Text(
+                              isCore ? 'Tú · $ownReps' : 'Tú · $ownReps reps',
+                              style: _detail,
+                            ),
                           ],
                         ],
                       ),

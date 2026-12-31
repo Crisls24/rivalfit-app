@@ -11,6 +11,7 @@ LeagueMember member(
   int points, {
   int? legs,
   int? chest,
+  int? core,
   String? alias,
   DailyAward? award,
   LeagueSession? session,
@@ -22,6 +23,7 @@ LeagueMember member(
   joinedAt: DateTime.utc(2026),
   legReps: legs,
   chestArmReps: chest,
+  coreTotal: core,
   dailyAward: award,
   lastSession: session,
 );
@@ -231,4 +233,38 @@ void main() {
       }
     },
   );
+
+  testWidgets('a shared core total paints the podium and the profiles', (
+    tester,
+  ) async {
+    await showBoard(tester, [
+      member('Ana', 9, legs: 9, chest: 0, core: 70),
+      member('me', 4, legs: 13, chest: 3, core: 20),
+      member('Cris', 2, legs: 2, chest: 0),
+    ]);
+    Finder mapOf(String id) => find.descendant(
+      of: find.byKey(ValueKey('member-$id')),
+      matching: find.byType(MuscleBodyMap),
+    );
+    expect(tester.widget<MuscleBodyMap>(mapOf('Ana')).coreReps, 70);
+    expect(tester.widget<MuscleBodyMap>(mapOf('Cris')).coreReps, 0);
+    // The best group and its rank include the core.
+    expect(find.text('Abdomen'), findsNWidgets(2));
+    expect(find.text('Plata'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('member-Ana')));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('70 reps y segundos'), findsOneWidget);
+    expect(find.text('Tú · 20'), findsOneWidget);
+    expect(find.text('Historial personal'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Without the total from the server, the group is left out.
+    await tester.tap(find.byKey(const ValueKey('member-Cris')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ChoiceChip, 'Piernas'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Abdomen'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -22,6 +22,9 @@ class MuscleMapCard extends StatefulWidget {
 
   /// Without this data the map leaves the core group out instead of showing 0.
   final CoreActivity? core;
+
+  /// Reps plus seconds, for a member whose split is not shared.
+  final int? coreTotal;
   final MuscleGroup initialGroup;
 
   /// Opens the rank list. Left out when the map shows another member.
@@ -31,6 +34,7 @@ class MuscleMapCard extends StatefulWidget {
     this.legReps = 0,
     this.chestArmReps = 0,
     this.core,
+    this.coreTotal,
     this.initialGroup = MuscleGroup.legs,
     this.onRankTap,
   });
@@ -41,9 +45,13 @@ class MuscleMapCard extends StatefulWidget {
 
 class _MuscleMapCardState extends State<MuscleMapCard> {
   late MuscleGroup _selected = widget.initialGroup;
+  int? get _coreTotal => switch (widget.core) {
+    final core? => core.reps + core.plankSeconds,
+    null => widget.coreTotal,
+  };
   List<MuscleGroup> get _groups => [
     MuscleGroup.chestArms,
-    if (widget.core != null) MuscleGroup.core,
+    if (_coreTotal != null) MuscleGroup.core,
     MuscleGroup.legs,
   ];
 
@@ -55,9 +63,10 @@ class _MuscleMapCardState extends State<MuscleMapCard> {
   @override
   Widget build(BuildContext context) {
     final core = widget.core;
+    final coreTotal = _coreTotal;
     final onRankTap = widget.onRankTap;
     final selectedReps = switch (_selected) {
-      MuscleGroup.core when core != null => core.reps + core.plankSeconds,
+      MuscleGroup.core => coreTotal ?? 0,
       MuscleGroup.legs => widget.legReps,
       _ => widget.chestArmReps,
     };
@@ -137,9 +146,7 @@ class _MuscleMapCardState extends State<MuscleMapCard> {
                         child: MuscleBodyMap(
                           legReps: widget.legReps,
                           chestArmReps: widget.chestArmReps,
-                          coreReps: core == null
-                              ? 0
-                              : core.reps + core.plankSeconds,
+                          coreReps: coreTotal ?? 0,
                           selected: _selected,
                           animated: true,
                         ),
@@ -150,12 +157,14 @@ class _MuscleMapCardState extends State<MuscleMapCard> {
               ),
             ),
             const SizedBox(height: 8),
-            if (_selected == MuscleGroup.core && core != null)
+            if (_selected == MuscleGroup.core)
               _MuscleDetail(
                 group: _selected,
                 reps: selectedReps,
                 onTap: openRanks,
-                amount: '${core.reps} reps · ${core.plankSeconds} s de plancha',
+                amount: core == null
+                    ? '$selectedReps reps y segundos'
+                    : '${core.reps} reps · ${core.plankSeconds} s de plancha',
                 firstStep: '1 rep o 1 s para Bronce',
               )
             else
