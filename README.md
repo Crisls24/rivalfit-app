@@ -1,176 +1,139 @@
+<div align="center">
+
+![Retaly: la cámara cuenta tus repeticiones y tu liga cuenta los puntos](docs/images/portada.webp)
+
 # Retaly
 
+**Una app para entrenar en casa y competir con tus amigos, sin que nadie haga trampa.**
+
+[![Descargar la beta](https://img.shields.io/badge/Descargar_la_beta-B8FF00?style=for-the-badge&logo=android&logoColor=black)](https://retaly.iscx.site)
+[![Código del sitio](https://img.shields.io/badge/Código_del_sitio-111111?style=for-the-badge&logo=astro&logoColor=white)](https://github.com/Crisls24/rivalfit-site)
+
 [![CI](https://github.com/Crisls24/rivalfit-app/actions/workflows/ci.yml/badge.svg)](https://github.com/Crisls24/rivalfit-app/actions/workflows/ci.yml)
-![Flutter 3.47.1](https://img.shields.io/badge/Flutter-3.47.1-02569B?logo=flutter)
-![Supabase](https://img.shields.io/badge/Supabase-self--hosted-3ECF8E?logo=supabase&logoColor=white)
-![Android 10+](https://img.shields.io/badge/Android-10%2B-34A853?logo=android&logoColor=white)
 
-**Haz ejercicio frente a tu celular: la cámara cuenta tus repeticiones y los
-puntos van a la liga que compartes con tus amigos.**
+Flutter · Dart · ML Kit · Kotlin · Supabase · PostgreSQL · Firebase
 
-[Sitio web y descarga de la beta](https://retaly.iscx.site) ·
-[Código del sitio](https://github.com/Crisls24/rivalfit-site)
+</div>
 
-![Retaly: reta a tus amigos, que la cámara cuente](docs/images/portada.png)
+Apoyas el celular en el piso, haces ejercicio y la cámara cuenta. Cada
+repetición bien hecha suma puntos en la liga que compartes con tus amigos, y el
+lunes todo empieza de cero.
 
-> **In English:** Retaly is a Flutter fitness app that counts reps with
-> on-device pose detection (ML Kit) and turns them into points for private
-> weekly leagues. It works offline-first, syncs to a self-hosted Supabase
-> backend, and is available as an Android beta.
+![Cuatro pantallas de la app: elegir rutina, entrenar, podio de la liga y rangos](docs/images/pantallas.webp)
 
-El proyecto nació como RivalFit. El repositorio y el paquete
-`com.rivalfit.rivalfit` conservan ese nombre.
+## Qué puedes hacer
 
-## La app
+- **Entrenar** sentadillas, lagartijas, abdominales y plancha, con
+  correcciones en pantalla y por voz.
+- **Competir** en ligas privadas o en el ranking global.
+- **Subir de rango** en pecho y brazos, abdomen y piernas, cada uno por
+  separado.
+- **Enterarte** cuando alguien te quita el lugar.
+- **Seguir sin internet:** tus sesiones se envían cuando vuelve la conexión.
 
-| Ligas con podio semanal | Varias ligas por persona | Pasos, ejercicio y calorías |
-| :---: | :---: | :---: |
-| <img src="docs/images/liga.webp" width="240" alt="Podio semanal de una liga con los músculos de cada integrante"> | <img src="docs/images/liga-familia.webp" width="240" alt="Pantalla de otra liga, formada por una familia"> | <img src="docs/images/avance.webp" width="240" alt="Gráficas de calorías estimadas, pasos y minutos de ejercicio"> |
+<div align="center">
+<img src="assets/ranks/musculo_bronce.webp" width="68" alt="Bronce">
+<img src="assets/ranks/musculo_plata.webp" width="68" alt="Plata">
+<img src="assets/ranks/musculo_oro.webp" width="68" alt="Oro">
+<img src="assets/ranks/musculo_platino.webp" width="68" alt="Platino">
+<img src="assets/ranks/musculo_diamante.webp" width="68" alt="Diamante">
+<img src="assets/ranks/musculo_obsidiana.webp" width="68" alt="Obsidiana">
+<img src="assets/ranks/musculo_plasma.webp" width="68" alt="Plasma">
+<img src="assets/ranks/musculo_supernova.webp" width="68" alt="Supernova">
+<img src="assets/ranks/musculo_cosmico.webp" width="68" alt="Cósmico">
+<img src="assets/ranks/musculo_divino.webp" width="68" alt="Divino">
+<br>
+<sub>De Bronce a Divino: los 10 rangos de cada grupo muscular</sub>
+</div>
 
-- **Entrenamiento con cámara:** sentadillas, lagartijas, abdominales y plancha,
-  con corrección de postura en pantalla y por voz.
-- **Ligas privadas:** invitación por código o enlace, podio semanal y ranking
-  global.
-- **Progreso:** 12 rangos globales, niveles por grupo muscular, racha, peso y,
-  desde Android 14, pasos diarios de Health Connect.
-- **Notificaciones push** que abren la liga o el entrenamiento correspondiente.
-- **Cuenta:** correo, Google, recuperación con código y eliminación de la cuenta
-  desde la app.
+## Los tres problemas más interesantes
 
-## Retos técnicos
+**1. ¿Cómo sabe que la repetición fue buena?**
+ML Kit ubica el cuerpo en cada imagen y un contador sigue el movimiento
+completo: bajar, llegar al fondo y volver a subir. Si apoyas las rodillas o te
+quedas a medias, no cuenta. Todo ocurre en el teléfono y el video nunca se sube.
+→ [`push_up_counter.dart`](lib/features/exercise/domain/services/push_up_counter.dart)
 
-### Contar repeticiones sin enviar video
+**2. ¿Y si se va el internet a media rutina?**
+La sesión se guarda primero en el teléfono y se envía después. Aunque se mande
+dos veces, el servidor la registra una sola.
+→ [`training_session_repository.dart`](lib/features/exercise/data/repositories/training_session_repository.dart)
 
-ML Kit detecta la postura en el teléfono y el conteo ocurre ahí mismo: el video
-no se sube. Cada ejercicio tiene su propio contador en Dart, separado de la
-cámara y de la interfaz, así que se prueba con posturas simuladas.
-
-Una lagartija, por ejemplo, avanza por los estados *extendido → bajando →
-abajo* y solo suma al volver arriba. Para que una mala lectura no cuente ni
-arruine una repetición:
-
-- Una mediana de tres muestras descarta los saltos del detector.
-- Entrar en una postura exige más que mantenerla, lo que evita parpadeos.
-- El hombro debe bajar de verdad. Levantar las manos o apoyar las rodillas no
-  cuenta.
-
-Código: [`push_up_counter.dart`](lib/features/exercise/domain/services/push_up_counter.dart)
-y [`pose_tracking.dart`](lib/features/exercise/domain/services/pose_tracking.dart).
-
-### Entrenar sin conexión
-
-Cada sesión se guarda primero en el teléfono y se envía después. Los reintentos
-se espacian cada vez más, y el identificador de la sesión no cambia: si la
-respuesta se pierde y se vuelve a enviar, el servidor no la duplica.
-
-Código: [`training_session_repository.dart`](lib/features/exercise/data/repositories/training_session_repository.dart).
-
-### Puntos que decide el servidor
-
-La app envía resultados, no puntos. PostgreSQL valida cada sesión, decide a qué
-liga pertenece y calcula la clasificación. Las políticas RLS impiden que un
-cliente modifique una sesión ya registrada.
-
-Código: [`training_sessions_v1.sql`](infra/sql/training_sessions_v1.sql)
-y [`exercise_points_v1.sql`](infra/sql/exercise_points_v1.sql).
-
-## Arquitectura
+**3. ¿Quién decide los puntos?**
+El servidor. La app manda el resultado y PostgreSQL lo valida, calcula los
+puntos y ordena la liga. Una sesión ya registrada no se puede modificar desde la
+app.
+→ [`exercise_points_v1.sql`](infra/sql/exercise_points_v1.sql)
 
 ```mermaid
 flowchart LR
-  subgraph Telefono["Teléfono"]
-    Camara["Cámara"] --> MLKit["ML Kit<br/>postura"]
-    MLKit --> Contador["Contador<br/>de repeticiones"]
-    Contador --> Local["Historial local"]
-  end
-  Local -->|"sesión, sin video"| RPC["Funciones SQL"]
-  subgraph Supabase["Supabase self-hosted"]
-    RPC --> DB[("PostgreSQL<br/>con RLS")]
-    DB --> Ranking["Ligas y ranking"]
-  end
-  Ranking --> App["Pantallas de la app"]
-  DB --> Push["Avisos por FCM"]
+  A["Cámara"] --> B["ML Kit<br/>ubica el cuerpo"] --> C["Contador<br/>valida la repetición"] --> D["Teléfono<br/>guarda la sesión"]
+  D -->|"sin video"| E[("PostgreSQL<br/>calcula los puntos")] --> F["Liga"]
+  E --> G["Avisos"]
 ```
 
-El código se organiza por funcionalidad. Las más grandes separan `domain`
-(reglas), `data` (servidor y archivos) y `presentation` (pantallas y estado).
+## Pruébalo
 
-```text
-lib/
-├── app/           # Rutas, tema y widgets compartidos
-├── core/          # Enlaces profundos, notificaciones, pasos e imágenes
-└── features/
-    ├── auth/      # Registro, sesión y recuperación
-    ├── exercise/  # Cámara, contadores y sincronización
-    ├── home/      # Entrenar, progreso, perfil y ajustes
-    ├── league/    # Ligas, invitaciones y clasificaciones
-    ├── legal/     # Términos, privacidad y consentimiento
-    └── profile/   # Datos personales y peso
-infra/sql/         # Funciones, políticas y reglas de puntos
-supabase/          # Edge Function para eliminar la cuenta
-test/              # Pruebas unitarias y de widgets
-```
+La forma más rápida es [instalar la beta en Android](https://retaly.iscx.site).
 
-| Área | Tecnología |
-| --- | --- |
-| App | Flutter, Dart, Riverpod, GoRouter |
-| Visión | Google ML Kit Pose Detection |
-| Android nativo | Kotlin: Health Connect y voz |
-| Backend | Supabase self-hosted: PostgreSQL, Auth, Storage, Edge Functions |
-| Notificaciones | Firebase Cloud Messaging |
-| Calidad | `flutter analyze`, `flutter test` y GitHub Actions |
+<details>
+<summary><b>Ejecutar el código</b></summary>
 
-## Ejecutar el proyecto
+<br>
 
 Necesitas [FVM](https://fvm.app), el SDK de Android y una instancia de Supabase.
-La cámara se prueba mejor en un teléfono real.
 
 ```sh
 git clone https://github.com/Crisls24/rivalfit-app.git
 cd rivalfit-app
 fvm install
 fvm flutter pub get
-```
-
-Ejecuta la app con los datos de tu servidor:
-
-```sh
 fvm flutter run --dart-define=SUPABASE_URL="<URL>" --dart-define=SUPABASE_ANON_KEY="<ANON_KEY>" --dart-define=TRAINING_SYNC_ENABLED=true
 ```
 
-| Variable | Si falta |
-| --- | --- |
-| `SUPABASE_URL` | La app apunta al servidor de la beta |
-| `SUPABASE_ANON_KEY` | El servidor rechaza las peticiones y no se puede iniciar sesión |
-| `TRAINING_SYNC_ENABLED` | Las sesiones se quedan en el teléfono y no suman puntos |
+Sin `TRAINING_SYNC_ENABLED`, las sesiones se quedan en el teléfono y no suman
+puntos. Las notificaciones necesitan tu propio
+`android/app/google-services.json`.
 
-Las notificaciones son opcionales: requieren tu propio
-`android/app/google-services.json`. Sin ese archivo, la app funciona con ellas
-desactivadas.
+Este repositorio incluye las funciones SQL que usa la app. El esquema base y la
+configuración del servidor están en un repositorio privado.
 
-`infra/sql/` contiene los cambios que usa la app, no una instalación completa:
-el esquema base y la configuración del servidor están en un repositorio privado.
+</details>
 
-### Pruebas
+<details>
+<summary><b>Estructura y pruebas</b></summary>
+
+<br>
+
+```text
+lib/
+├── app/           # Rutas y tema
+├── core/          # Enlaces, notificaciones, pasos e imágenes
+└── features/      # auth, exercise, home, league, legal y profile
+infra/sql/         # Funciones y reglas de puntos
+test/              # Más de 300 pruebas unitarias y de widgets
+```
 
 ```sh
 fvm flutter analyze
 fvm flutter test
 ```
 
-Las pruebas cubren los contadores, la sincronización sin conexión, las ligas, la
-autenticación y los enlaces profundos. GitHub Actions ejecuta ambos comandos en
-cada push y pull request a `main`.
+GitHub Actions ejecuta ambos comandos en cada cambio a `main`.
 
-## Estado
+</details>
 
-Beta pública para Android. Lo que falta:
+## Lo que sigue
 
-- **iOS:** el proyecto existe, pero la cámara, los pasos y las notificaciones
-  están desarrollados para Android.
-- **Inicio de sesión** con Apple y Facebook.
-- **Retos 1 contra 1** y entrenamiento de cardio.
+- Versión para iPhone
+- Inicio de sesión con Apple y Facebook
+- Retos 1 contra 1
+- Cardio
 
-## Autor
+---
 
-Desarrollado por [Cristopher (@Crisls24)](https://github.com/Crisls24).
+<div align="center">
+
+Hecho por [Cristopher](https://github.com/Crisls24) · El proyecto nació como RivalFit
+
+</div>
