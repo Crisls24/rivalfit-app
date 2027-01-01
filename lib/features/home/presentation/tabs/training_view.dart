@@ -7,7 +7,6 @@ import 'package:rivalfit/app/widgets/app_card.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:rivalfit/features/exercise/domain/models/exercise.dart';
 import 'package:rivalfit/features/exercise/presentation/widgets/saved_training_sessions_card.dart';
-import 'package:rivalfit/features/league/presentation/controllers/league_providers.dart';
 import 'package:rivalfit/features/profile/presentation/profile_welcome.dart';
 
 import '../widgets/daily_steps_card.dart';
@@ -30,9 +29,6 @@ class TrainingView extends ConsumerWidget {
           photoUrl: state.user?.photoUrl,
         ),
       ),
-    );
-    final hasLeague = ref.watch(
-      leagueControllerProvider.select((state) => state.league != null),
     );
     final name = user.name;
     final welcome =
@@ -158,9 +154,7 @@ class TrainingView extends ConsumerWidget {
                       horizontal: 13,
                       vertical: 12,
                     ),
-                    onTap: hasLeague
-                        ? () => context.push('/league/ranking')
-                        : onGoToLeague,
+                    onTap: onGoToLeague,
                     child: const Row(
                       children: [
                         Icon(

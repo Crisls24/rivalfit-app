@@ -27,6 +27,7 @@ class HomePage extends ConsumerStatefulWidget {
 
 class _HomePageState extends ConsumerState<HomePage> {
   late int _index = widget.openLeague ? 1 : 0;
+  int _myLeagueRequests = 0;
   bool _progressVisited = false;
   bool _profileVisited = false;
   @override
@@ -49,6 +50,11 @@ class _HomePageState extends ConsumerState<HomePage> {
       if (index == 2) _progressVisited = true;
       if (index == 3) _profileVisited = true;
     });
+  }
+
+  void _openMyLeague() {
+    _myLeagueRequests++;
+    _selectTab(1);
   }
 
   @override
@@ -78,8 +84,8 @@ class _HomePageState extends ConsumerState<HomePage> {
     // Uploads weights recorded offline from any tab.
     ref.listen(weightRepositoryProvider, (_, _) {});
     final tabs = [
-      TrainingView(onGoToLeague: () => _selectTab(1)),
-      const LeagueView(),
+      TrainingView(onGoToLeague: _openMyLeague),
+      LeagueView(myLeagueRequests: _myLeagueRequests),
       _progressVisited ? const ProgressView() : const SizedBox.shrink(),
       if (_profileVisited)
         ProfileView(
@@ -90,7 +96,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       else
         const SizedBox.shrink(),
     ];
-    return Scaffold(
+    final page = Scaffold(
       backgroundColor: AppColors.iceBackground,
       // Las hojas modales ajustan su propio contenido con el teclado.
       resizeToAvoidBottomInset: false,
@@ -110,6 +116,14 @@ class _HomePageState extends ConsumerState<HomePage> {
         ),
         child: _buildNavigationBar(),
       ),
+    );
+    // Back returns to the first tab before it leaves the app.
+    return PopScope<Object?>(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _selectTab(0);
+      },
+      child: page,
     );
   }
 
