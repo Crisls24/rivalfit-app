@@ -251,6 +251,106 @@ void main() {
     });
   }
 
+  for (final (size, scale, byMonth) in const [
+    (Size(392, 760), 1.0, false),
+    (Size(320, 640), 1.0, true),
+    (Size(320, 1000), 2.0, false),
+    (Size(320, 1000), 2.0, true),
+  ]) {
+    testWidgets('huge values stay in place at $size x$scale month $byMonth', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final today = DateUtils.dateOnly(DateTime.now());
+      final days = [for (var i = 0; i < 62; i++) DateUtils.addDaysToDate(today, -i)];
+      final repo = _AuthRepository();
+      when(() => repo.currentUserSnapshot).thenReturn(
+        User(
+          id: 'profile-user',
+          displayName: 'Rival',
+          alias: 'rival',
+          email: 'rival@example.com',
+          authProvider: AuthProviderType.email,
+          createdAt: DateTime.utc(2026),
+        ),
+      );
+      when(() => repo.onAuthStateChange)
+          .thenAnswer((_) => const Stream<User?>.empty());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authControllerProvider.overrideWith((_) => AuthController(repo)),
+            savedTrainingSessionsProvider.overrideWith(
+              (_) => Stream.value([
+                for (final day in days)
+                  _squats(day.add(const Duration(hours: 23, minutes: 59)), 1439),
+              ]),
+            ),
+            profileStepsProvider.overrideWith(
+              (_, _) async => (
+                status: 'ready',
+                days: {for (final day in days) stepsDayKey(day): 100000},
+              ),
+            ),
+            weightHistoryProvider.overrideWith(
+              (_) => Stream.value([
+                for (final (i, day) in days.indexed)
+                  (day: day, kg: i.isEven ? 300.0 : 30.0),
+              ]),
+            ),
+          ],
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: const Scaffold(body: ProfileView()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (byMonth) {
+        await tester.tap(find.byTooltip('Cambiar periodo'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Mes').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Mes anterior'));
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+      for (final (value, goal) in [
+        ('100,000', 'de 6,000'),
+        ('23h 59m', 'de 20 min'),
+      ]) {
+        final ring = tester.getRect(
+          find
+              .ancestor(
+                of: find.text(value),
+                matching: find.byType(CustomPaint),
+              )
+              .first,
+        );
+        for (final text in [value, goal]) {
+          final box = tester.getRect(find.text(text));
+          for (final corner in [
+            box.topLeft,
+            box.topRight,
+            box.bottomLeft,
+            box.bottomRight,
+          ]) {
+            expect(
+              (corner - ring.center).distance,
+              lessThanOrEqualTo(ring.width / 2 - 8),
+              reason: '$text touches its circle',
+            );
+          }
+        }
+      }
+    });
+  }
+
   testWidgets(
     'narrow profile renders real sample data and opens account settings',
     (tester) async {

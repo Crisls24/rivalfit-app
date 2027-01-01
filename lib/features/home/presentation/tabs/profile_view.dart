@@ -198,13 +198,11 @@ class _ProfileViewState extends ConsumerState<ProfileView>
                           overflow: TextOverflow.ellipsis,
                           style: _muted,
                         ),
-                        Text(
+                        _OneLine(
                           rank == null
                               ? ' '
                               : '${rank.rank} · Nv. ${rank.level}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: _muted,
+                          _muted,
                         ),
                       ],
                     ),
@@ -344,61 +342,66 @@ class _PeriodPicker extends StatelessWidget {
         ),
       );
     }
-    return Row(
-      children: [
-        PopupMenuButton<bool>(
-          tooltip: 'Cambiar periodo',
-          color: Colors.white,
-          initialValue: byMonth,
-          onSelected: onModeChanged,
-          itemBuilder: (_) => const [
-            PopupMenuItem(
-              value: false,
-              child: Text('Semana', style: _titleLight),
-            ),
-            PopupMenuItem(value: true, child: Text('Mes', style: _titleLight)),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  byMonth ? 'Mes' : 'Semana',
-                  style: _titleLight.copyWith(fontSize: 14),
-                ),
-                const Icon(Icons.arrow_drop_down, color: AppColors.carbon),
-              ],
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: Row(
+        children: [
+          PopupMenuButton<bool>(
+            tooltip: 'Cambiar periodo',
+            color: Colors.white,
+            initialValue: byMonth,
+            onSelected: onModeChanged,
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: false,
+                child: Text('Semana', style: _titleLight),
+              ),
+              PopupMenuItem(
+                value: true,
+                child: Text('Mes', style: _titleLight),
+              ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    byMonth ? 'Mes' : 'Semana',
+                    style: _titleLight.copyWith(fontSize: 14),
+                  ),
+                  const Icon(Icons.arrow_drop_down, color: AppColors.carbon),
+                ],
+              ),
             ),
           ),
-        ),
-        const Spacer(),
-        if (onPrevious != null)
-          IconButton(
-            tooltip: byMonth ? 'Mes anterior' : 'Semana anterior',
-            color: AppColors.carbon,
-            onPressed: onPrevious,
-            icon: const Icon(Icons.chevron_left_rounded),
-          ),
-        Flexible(
-          flex: 6,
-          child: Text(
-            dates,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
+          const Spacer(),
+          if (onPrevious != null)
+            IconButton(
+              tooltip: byMonth ? 'Mes anterior' : 'Semana anterior',
               color: AppColors.carbon,
-              fontWeight: FontWeight.w700,
+              onPressed: onPrevious,
+              icon: const Icon(Icons.chevron_left_rounded),
+            ),
+          Flexible(
+            flex: 6,
+            child: _OneLine(
+              dates,
+              const TextStyle(
+                color: AppColors.carbon,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
-        ),
-        if (onNext != null)
-          IconButton(
-            tooltip: byMonth ? 'Mes siguiente' : 'Semana siguiente',
-            color: AppColors.carbon,
-            onPressed: onNext,
-            icon: const Icon(Icons.chevron_right_rounded),
-          ),
-      ],
+          if (onNext != null)
+            IconButton(
+              tooltip: byMonth ? 'Mes siguiente' : 'Semana siguiente',
+              color: AppColors.carbon,
+              onPressed: onNext,
+              icon: const Icon(Icons.chevron_right_rounded),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -445,13 +448,17 @@ class _ActivityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final format = MaterialLocalizations.of(context).formatDecimal;
+    String kcal(int? value) => '${value == null ? '–' : format(value)} kcal';
     final average = activity.average;
     final duration = activity.duration;
-    final done = '${activity.reps} reps · ${_exerciseTime(duration)}';
+    final done = '${format(activity.reps)} reps · ${_exerciseTime(duration)}';
     final detail = switch (stepsStatus) {
       'partial' => 'Health Connect devolvió pasos parciales.',
       _ when average != null =>
-        sessionsAvailable ? '$average kcal/día · $done' : '$average kcal/día',
+        sessionsAvailable
+            ? '${kcal(average)}/día · $done'
+            : '${kcal(average)}/día',
       _ when loading => 'Cargando actividad…',
       _ when historyFailed => 'No se pudo consultar tu historial de peso.',
       _ when !hasWeight => 'Registra tu peso para estimar calorías.',
@@ -494,7 +501,6 @@ class _ActivityCard extends StatelessWidget {
         : exerciseSeconds[index];
     final exercise = seconds == null ? null : Duration(seconds: seconds);
 
-    final format = MaterialLocalizations.of(context).formatDecimal;
     final hasSteps = activity.steps.any((count) => count != null);
     final inPeriod = byMonth ? 'en el mes' : 'en la semana';
     final when = isCurrent ? 'hoy' : 'promedio por día';
@@ -502,23 +508,21 @@ class _ActivityCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text('Calorías estimadas', style: _titleLight),
+          // The total moves below the title when both do not fit in a line.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              children: [
+                const _OneLine('Calorías estimadas', _titleLight),
+                _OneLine(
+                  kcal(activity.calories),
+                  _number.copyWith(color: AppColors.carbon, fontSize: 23),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                activity.calories == null
-                    ? '– kcal'
-                    : '${activity.calories} kcal',
-                style: _number.copyWith(color: AppColors.carbon, fontSize: 23),
-              ),
-            ],
+              ],
+            ),
           ),
           Text(detail, style: _muted),
           if (showsDone)
@@ -552,7 +556,7 @@ class _ActivityCard extends StatelessWidget {
                             : 'Sin datos'
                       : activity.walkingCalories == null
                       ? '– kcal'
-                      : '${activity.walkingCalories} kcal $inPeriod',
+                      : '${kcal(activity.walkingCalories)} $inPeriod',
                   period: period,
                   byMonth: byMonth,
                   now: now,
@@ -567,7 +571,9 @@ class _ActivityCard extends StatelessWidget {
                   color: _chartLime,
                   value: exercise?.inSeconds.toDouble(),
                   goal: dailyExerciseGoal.inSeconds.toDouble(),
-                  valueText: exercise == null ? '–' : _exerciseTime(exercise),
+                  valueText: exercise == null
+                      ? '–'
+                      : _exerciseTime(exercise, compact: true),
                   goalText: 'de ${dailyExerciseGoal.inMinutes} min',
                   semantics: exercise == null
                       ? 'Ejercicio, $when: sin datos'
@@ -580,7 +586,7 @@ class _ActivityCard extends StatelessWidget {
                   footer:
                       !sessionsAvailable || activity.exerciseCalories == null
                       ? '– kcal'
-                      : '${activity.exerciseCalories} kcal $inPeriod',
+                      : '${kcal(activity.exerciseCalories)} $inPeriod',
                   period: period,
                   byMonth: byMonth,
                   now: now,
@@ -595,9 +601,31 @@ class _ActivityCard extends StatelessWidget {
   }
 }
 
-String _exerciseTime(Duration time) => time.inMinutes == 0 && time.inSeconds > 0
-    ? '${time.inSeconds} s'
-    : '${time.inMinutes} min';
+/// [compact] is for the ring, where three hours and a half read '3h 30m'.
+String _exerciseTime(Duration time, {bool compact = false}) {
+  final minutes = time.inMinutes;
+  if (minutes == 0 && time.inSeconds > 0) return '${time.inSeconds} s';
+  if (minutes < 60) return '$minutes min';
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  if (rest == 0) return '$hours h';
+  return compact ? '${hours}h ${rest}m' : '$hours h $rest min';
+}
+
+/// Text that gets smaller before it breaks a word or leaves its space.
+class _OneLine extends StatelessWidget {
+  const _OneLine(this.text, this.style);
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: Alignment.centerLeft,
+    child: Text(text, maxLines: 1, style: style),
+  );
+}
 
 /// Mean of the known days, or null when none is known.
 double? _average(Iterable<int?> days) {
@@ -641,7 +669,11 @@ class _GoalColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ring = (52 + plotHeight * .5).clamp(76.0, 104.0).toDouble();
+    // Larger phone text also gets a larger ring.
+    final textScale = MediaQuery.textScalerOf(context).scale(10) / 10;
+    final ring = (52 + plotHeight * .5)
+        .clamp(84 * textScale.clamp(1.0, 1.2), 104.0)
+        .toDouble();
     return Column(
       children: [
         Semantics(
@@ -655,7 +687,8 @@ class _GoalColumn extends StatelessWidget {
                   child: CustomPaint(
                     painter: _GoalRing((value ?? 0) / goal, color),
                     child: Padding(
-                      padding: const EdgeInsets.all(14),
+                      // Keeps the corners of the text inside the circle.
+                      padding: EdgeInsets.all(ring * .215),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Column(
@@ -904,11 +937,10 @@ class _GoalBar extends StatelessWidget {
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: _muted.copyWith(fontSize: 11),
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.2,
+                  child: _OneLine(label, _muted.copyWith(fontSize: 11)),
                 ),
               ),
             ),
@@ -965,9 +997,7 @@ class _ChartScale extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          for (final label in labels) Text(label, style: _style),
-        ],
+        children: [for (final label in labels) Text(label, style: _style)],
       ),
     ),
   );
@@ -1041,16 +1071,13 @@ class _WeightCard extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    _OneLine(
                       'Evolución de peso',
-                      style: _titleLight.copyWith(fontSize: 16),
+                      _titleLight.copyWith(fontSize: 16),
                     ),
-                    Text(
+                    _OneLine(
                       weight == null ? '– kg' : '${_kg(weight)} kg',
-                      style: _number.copyWith(
-                        color: AppColors.carbon,
-                        fontSize: 23,
-                      ),
+                      _number.copyWith(color: AppColors.carbon, fontSize: 23),
                     ),
                     Text(detail, style: _muted),
                   ],
@@ -1071,15 +1098,18 @@ class _WeightCard extends ConsumerWidget {
                     ),
                   ),
                   onPressed: () => _record(context, ref, current),
-                  child: const Text(
-                    'Añadir registro',
-                    textAlign: TextAlign.center,
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.3,
+                    child: const Text(
+                      'Añadir registro',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 8),
           _WeightChart(points: points, height: plotHeight),
           if (failed)
             TextButton(
@@ -1188,8 +1218,13 @@ class _WeightChart extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(_date(points.first.day), style: _muted),
-                        Text(_date(points.last.day), style: _muted),
+                        Flexible(
+                          child: _OneLine(_date(points.first.day), _muted),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: _OneLine(_date(points.last.day), _muted),
+                        ),
                       ],
                     ),
                 ],
@@ -1270,8 +1305,10 @@ class _WeightLine extends CustomPainter {
       );
     }
     final dot = Paint()..color = _chartInk;
+    // Daily records of a whole month need smaller dots to stay apart.
+    final radius = (size.width / points.length * .3).clamp(2.0, 4.5);
     for (final point in points) {
-      canvas.drawCircle(point, 4.5, dot);
+      canvas.drawCircle(point, radius, dot);
     }
   }
 
