@@ -41,6 +41,7 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
   final _ageController = TextEditingController();
   final _ageFocusNode = FocusNode();
   bool _ageFocused = false;
+  FigureChoice? _figure;
 
   int _step = 1;
   final _weightController = TextEditingController();
@@ -60,6 +61,7 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
     _nameController.text = user?.displayName ?? '';
     _aliasController.text = user?.alias ?? _suggestAlias(_nameController.text);
     _fitnessLevel = user?.fitnessLevel ?? FitnessLevel.beginner;
+    _figure = user?.figureChoice;
     _debouncedAlias = normalizeProfileAlias(_aliasController.text);
     _nameFocusNode.addListener(_onFocusChange);
     _aliasFocusNode.addListener(_onFocusChange);
@@ -126,6 +128,7 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
   bool get _step1Valid =>
       _hasName &&
       _hasValidAge &&
+      _figure != null &&
       _aliasFormatError == null &&
       _aliasAvailability == AliasAvailability.available;
 
@@ -273,6 +276,7 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
       weightKg: weight,
       heightCm: height,
       avatarUrl: _avatarUrl,
+      figureChoice: _figure,
     );
     if (!mounted) return;
     final state = ref.read(authControllerProvider);
@@ -436,6 +440,8 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
       hasAge: _hasValidAge,
       onAgeChanged: () => setState(() {}),
       onAgeUnfocus: () => FocusScope.of(context).unfocus(),
+      figure: _figure,
+      onFigureChanged: (figure) => setState(() => _figure = figure),
     ),
     _ => MetricsStep(
       weightController: _weightController,

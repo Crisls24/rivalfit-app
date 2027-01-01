@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart'
+    show FigureChoice;
+import 'package:rivalfit/features/home/presentation/widgets/body_figure_sheet.dart'
+    show figureAudience;
 
 import '../profile_alias.dart';
 import 'avatar_selector.dart';
@@ -36,6 +40,9 @@ class IdentityStep extends StatelessWidget {
   final VoidCallback onAgeChanged;
   final VoidCallback onAgeUnfocus;
 
+  final FigureChoice? figure;
+  final ValueChanged<FigureChoice> onFigureChanged;
+
   const IdentityStep({
     super.key,
     required this.avatarImage,
@@ -60,6 +67,8 @@ class IdentityStep extends StatelessWidget {
     required this.hasAge,
     required this.onAgeChanged,
     required this.onAgeUnfocus,
+    required this.figure,
+    required this.onFigureChanged,
   });
 
   @override
@@ -112,6 +121,10 @@ class IdentityStep extends StatelessWidget {
           onUnfocus: onAgeUnfocus,
         )
             .animate(delay: 130.ms)
+            .fadeIn(duration: 240.ms, curve: Curves.easeOut),
+        const SizedBox(height: 9),
+        _FigureField(selected: figure, onChanged: onFigureChanged)
+            .animate(delay: 170.ms)
             .fadeIn(duration: 240.ms, curve: Curves.easeOut),
       ],
     );
@@ -235,6 +248,7 @@ class _CompactField extends StatelessWidget {
   final Widget leading;
   final Widget field;
   final Widget? status;
+  final CrossAxisAlignment alignment;
 
   const _CompactField({
     required this.label,
@@ -246,6 +260,7 @@ class _CompactField extends StatelessWidget {
     required this.leading,
     required this.field,
     this.status,
+    this.alignment = CrossAxisAlignment.center,
   });
 
   @override
@@ -298,7 +313,7 @@ class _CompactField extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: alignment,
             children: [
               leading,
               const SizedBox(width: 10),
@@ -514,6 +529,64 @@ class _AliasField extends StatelessWidget {
             ),
     );
   }
+}
+
+class _FigureField extends StatelessWidget {
+  final FigureChoice? selected;
+  final ValueChanged<FigureChoice> onChanged;
+
+  const _FigureField({required this.selected, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => _CompactField(
+    label: 'ERES',
+    trailing: 'Requerido',
+    focused: false,
+    alignment: CrossAxisAlignment.start,
+    leading: Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: _fieldIcon(Icons.accessibility_new_rounded),
+    ),
+    field: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final choice in FigureChoice.values)
+              ChoiceChip(
+                label: Text(choice.label),
+                selected: choice == selected,
+                onSelected: (_) => onChanged(choice),
+                showCheckmark: false,
+                selectedColor: AppColors.carbon,
+                backgroundColor: Colors.white,
+                side: BorderSide(
+                  color: choice == selected
+                      ? AppColors.carbon
+                      : AppColors.subtleBorder,
+                ),
+                labelStyle: TextStyle(
+                  color: choice == selected ? Colors.white : AppColors.carbon,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        const Text(
+          'Es para el dibujo de tu mapa muscular. $figureAudience '
+          'Puedes cambiarla en Ajustes.',
+          style: TextStyle(
+            color: AppColors.grayMain,
+            fontSize: 11.5,
+            height: 1.35,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _AgeField extends StatelessWidget {
