@@ -275,6 +275,7 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
     double? weightKg,
     int? heightCm,
     String? avatarUrl,
+    FigureChoice? figureChoice,
   }) async {
     state = state.copyWith(status: AuthStatus.loading);
     final result = await _repo.completeProfile(
@@ -285,6 +286,7 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
       weightKg: weightKg,
       heightCm: heightCm,
       avatarUrl: avatarUrl,
+      figureChoice: figureChoice,
     );
     if (result.user != null) {
       state = AuthState(
@@ -323,7 +325,9 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
     String? alias,
     FitnessLevel? fitnessLevel,
     int? heightCm,
+    int? ageYears,
     String? avatarUrl,
+    FigureChoice? figureChoice,
   }) async {
     try {
       final result = await _repo.updateProfile(
@@ -331,7 +335,9 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
         alias: alias,
         fitnessLevel: fitnessLevel,
         heightCm: heightCm,
+        ageYears: ageYears,
         avatarUrl: avatarUrl,
+        figureChoice: figureChoice,
       );
       if (result.user != null) {
         state = state.copyWith(user: result.user, errorMessage: null);

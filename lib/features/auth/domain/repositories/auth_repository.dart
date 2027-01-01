@@ -59,6 +59,7 @@ abstract class AuthRepository {
     double? weightKg,
     int? heightCm,
     String? avatarUrl,
+    FigureChoice? figureChoice,
   });
 
   Future<({User? user, Failure? error})> updateProfile({
@@ -66,7 +67,9 @@ abstract class AuthRepository {
     String? alias,
     FitnessLevel? fitnessLevel,
     int? heightCm,
+    int? ageYears,
     String? avatarUrl,
+    FigureChoice? figureChoice,
   });
 
   Future<({String? url, Failure? error})> uploadAvatar({

@@ -64,6 +64,35 @@ enum FitnessLevel {
   };
 }
 
+/// The body drawn in the muscle map.
+enum BodyFigure {
+  male('Hombre'),
+  female('Mujer');
+
+  const BodyFigure(this.label);
+  final String label;
+
+  static BodyFigure? fromStorage(Object? value) =>
+      values.where((figure) => figure.name == value).firstOrNull;
+}
+
+/// What the person answered when asked which figure is theirs. It only picks
+/// the drawing: no health calculation uses it.
+enum FigureChoice {
+  male('Hombre', BodyFigure.male),
+  female('Mujer', BodyFigure.female),
+  undisclosed('Prefiero no decir', null);
+
+  const FigureChoice(this.label, this.figure);
+  final String label;
+
+  /// Null keeps the standard figure and shares nothing with others.
+  final BodyFigure? figure;
+
+  static FigureChoice? fromStorage(Object? value) =>
+      values.where((choice) => choice.name == value).firstOrNull;
+}
+
 class User {
   final String id;
   final String displayName;
@@ -79,6 +108,11 @@ class User {
   final int? heightCm;
   final int? ageYears;
 
+  /// Null until the person answers, as in accounts older than the question.
+  final FigureChoice? figureChoice;
+
+  BodyFigure? get bodyFigure => figureChoice?.figure;
+
   const User({
     required this.id,
     required this.displayName,
@@ -93,5 +127,6 @@ class User {
     this.weightKg,
     this.heightCm,
     this.ageYears,
+    this.figureChoice,
   });
 }

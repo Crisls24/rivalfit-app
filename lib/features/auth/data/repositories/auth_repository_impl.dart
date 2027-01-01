@@ -186,6 +186,7 @@ class AuthRepositoryImpl implements AuthRepository {
     double? weightKg,
     int? heightCm,
     String? avatarUrl,
+    domain.FigureChoice? figureChoice,
   }) async {
     try {
       await dataSource.updateUserMetadata({
@@ -195,6 +196,7 @@ class AuthRepositoryImpl implements AuthRepository {
         'alias': ?alias,
         'fitness_level':
             (fitnessLevel ?? domain.FitnessLevel.beginner).storageValue,
+        'body_figure': ?figureChoice?.name,
         'weight_kg': ?weightKg,
         'height_cm': ?heightCm,
         'avatar_url': ?avatarUrl,
@@ -214,14 +216,18 @@ class AuthRepositoryImpl implements AuthRepository {
     String? alias,
     domain.FitnessLevel? fitnessLevel,
     int? heightCm,
+    int? ageYears,
     String? avatarUrl,
+    domain.FigureChoice? figureChoice,
   }) async {
     try {
       await dataSource.updateUserMetadata({
         'display_name': displayName,
+        'body_figure': ?figureChoice?.name,
         'alias': ?alias,
         'fitness_level': ?fitnessLevel?.storageValue,
         'height_cm': ?heightCm,
+        'age_years': ?ageYears,
         'avatar_url': ?avatarUrl,
       });
       final user = _mapUser(dataSource.getCurrentSupabaseUser());
@@ -262,7 +268,7 @@ class AuthRepositoryImpl implements AuthRepository {
                   .isNotEmpty ==
               true
           ? ((metadata['full_name'] ?? metadata['name']) as String).trim()
-          : (sbUser.email?.split('@').first ?? '');
+          : '';
     return domain.User(
       id: sbUser.id,
       displayName: displayName,
@@ -278,6 +284,7 @@ class AuthRepositoryImpl implements AuthRepository {
       weightKg: (metadata['weight_kg'] as num?)?.toDouble(),
       heightCm: (metadata['height_cm'] as num?)?.toInt(),
       ageYears: (metadata['age_years'] as num?)?.toInt(),
+      figureChoice: domain.FigureChoice.fromStorage(metadata['body_figure']),
     );
   }
 
