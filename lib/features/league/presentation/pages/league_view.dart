@@ -1,17 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
+import 'package:rivalfit/features/league/presentation/controllers/global_ranking_provider.dart';
 import 'package:rivalfit/features/league/presentation/controllers/league_controller.dart';
 import 'package:rivalfit/features/league/presentation/controllers/league_providers.dart';
+import 'package:rivalfit/features/league/presentation/widgets/global_ranking_view.dart';
 import 'package:rivalfit/features/league/presentation/widgets/league_card.dart';
 import 'package:rivalfit/features/league/presentation/widgets/league_dialogs.dart';
 import 'package:rivalfit/features/league/presentation/widgets/league_state_views.dart';
+import 'package:rivalfit/features/league/presentation/widgets/league_tabs.dart';
 
 /// Acceso a la liga del usuario o a los flujos de creación e invitación.
 class LeagueView extends ConsumerStatefulWidget {
-  const LeagueView({super.key});
+  const LeagueView({super.key, this.myLeagueRequests = 0});
+
+  /// Each increase shows "Mi liga", even if "Global" was open before.
+  final int myLeagueRequests;
 
   @override
   ConsumerState<LeagueView> createState() => _LeagueViewState();
@@ -19,11 +26,18 @@ class LeagueView extends ConsumerStatefulWidget {
 
 class _LeagueViewState extends ConsumerState<LeagueView> {
   bool? _visible;
+  bool _global = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _init());
+  }
+
+  @override
+  void didUpdateWidget(covariant LeagueView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.myLeagueRequests != oldWidget.myLeagueRequests) _global = false;
   }
 
   @override
@@ -38,7 +52,9 @@ class _LeagueViewState extends ConsumerState<LeagueView> {
   /// Providers cannot be changed while the tree is being built.
   void _loadAfterFrame() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(leagueControllerProvider.notifier).load();
+      if (!mounted) return;
+      ref.read(leagueControllerProvider.notifier).load();
+      if (_global) ref.invalidate(globalRankingProvider);
     });
   }
 
@@ -58,7 +74,6 @@ class _LeagueViewState extends ConsumerState<LeagueView> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(leagueControllerProvider);
     ref.listen(authControllerProvider.select((state) => state.user?.id), (
       _,
       account,
@@ -66,6 +81,30 @@ class _LeagueViewState extends ConsumerState<LeagueView> {
       if (account != null) _loadAfterFrame();
     });
 
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _global ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: ColoredBox(
+        color: _global ? GlobalRankingView.background : AppColors.base,
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              LeagueTabs(
+                global: _global,
+                onChanged: (global) => setState(() => _global = global),
+              ),
+              Expanded(
+                child: _global ? const GlobalRankingView() : _buildMyLeague(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMyLeague() {
+    final state = ref.watch(leagueControllerProvider);
     if (state.status == LeagueStatus.loaded && state.league != null) {
       return JoinedLeagueView(state: state);
     }
