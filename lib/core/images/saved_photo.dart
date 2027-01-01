@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:rivalfit/core/server_url.dart';
 import 'package:uuid/uuid.dart';
 
 /// A photo from the network that stays on the phone, so it also shows offline.
@@ -53,7 +54,7 @@ class SavedPhoto extends ImageProvider<SavedPhoto> {
 class PhotoStore {
   PhotoStore({
     this.root = getApplicationSupportDirectory,
-    this.download = _download,
+    this.download = downloadPhoto,
     this.maxPhotos = 100,
   });
 
@@ -124,13 +125,28 @@ class PhotoStore {
     final directory = await _directory();
     if (await directory.exists()) await directory.delete(recursive: true);
   }
+}
 
-  static final _client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 15);
+final _client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
 
-  static Future<Uint8List> _download(String url) async {
-    final request = await _client.getUrl(Uri.parse(url));
+/// Downloads a photo only from places the app trusts. People choose their own
+/// photo URL, and any other server would learn who looks at them.
+Future<Uint8List> downloadPhoto(String url, {String server = serverUrl}) async {
+  var uri = Uri.parse(url);
+  // Facebook sends its photos through a redirect: every stop is checked.
+  for (var stop = 0; stop < 4; stop++) {
+    if (!isTrustedPhoto(uri, server: server)) {
+      throw HttpException('Photo from an unknown server: ${uri.host}');
+    }
+    final request = await _client.getUrl(uri)
+      ..followRedirects = false;
     final response = await request.close();
+    final next = response.headers.value(HttpHeaders.locationHeader);
+    if (response.isRedirect && next != null) {
+      await response.drain<void>();
+      uri = uri.resolve(next);
+      continue;
+    }
     if (response.statusCode != HttpStatus.ok) {
       await response.drain<void>();
       throw HttpException('Photo answered ${response.statusCode}');
@@ -138,4 +154,25 @@ class PhotoStore {
     return consolidateHttpClientResponseBytes(response)
         .timeout(const Duration(seconds: 30));
   }
+  throw const HttpException('Too many redirects');
+}
+
+// Not all of googleusercontent.com: rented machines have names there too.
+final _signInPhotoHosts = RegExp(
+  r'^(lh\d+\.googleusercontent\.com|graph\.facebook\.com|'
+  r'platform-lookaside\.fbsbx\.com|([a-z0-9-]+\.)+fbcdn\.net)$',
+);
+
+/// Photos uploaded to our server, or the ones that Google and Facebook give
+/// when signing in. Apple gives none.
+bool isTrustedPhoto(Uri uri, {String server = serverUrl}) {
+  final own = Uri.parse(server);
+  if (uri.scheme == own.scheme &&
+      uri.host == own.host &&
+      uri.port == own.port) {
+    return uri.path.startsWith('/storage/v1/object/public/');
+  }
+  return uri.scheme == 'https' &&
+      uri.port == 443 &&
+      _signInPhotoHosts.hasMatch(uri.host);
 }

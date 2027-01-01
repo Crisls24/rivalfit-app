@@ -17,6 +17,7 @@ import 'core/deeplinks/deep_link_parser.dart';
 import 'core/league_demo_mode.dart';
 import 'core/notifications/league_push.dart';
 import 'core/notifications/push_route.dart';
+import 'core/server_url.dart';
 import 'features/auth/presentation/controllers/auth_controller.dart';
 import 'features/auth/presentation/controllers/auth_providers.dart';
 import 'features/auth/presentation/controllers/recovery_controller.dart';
@@ -28,10 +29,7 @@ Future<void> main() async {
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
   await Supabase.initialize(
-    url: const String.fromEnvironment(
-      'SUPABASE_URL',
-      defaultValue: 'https://fit-api.iscx.site',
-    ),
+    url: serverUrl,
     publishableKey: const String.fromEnvironment(
       'SUPABASE_ANON_KEY',
       defaultValue: '',
