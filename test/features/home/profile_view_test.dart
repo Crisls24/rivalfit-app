@@ -14,6 +14,7 @@ import 'package:rivalfit/features/exercise/domain/models/training_session.dart';
 import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
 import 'package:rivalfit/features/home/presentation/pages/home_page.dart';
 import 'package:rivalfit/features/home/presentation/tabs/profile_view.dart';
+import 'package:rivalfit/features/league/domain/models/league.dart';
 import 'package:rivalfit/features/league/domain/repositories/league_repository.dart';
 import 'package:rivalfit/features/league/presentation/controllers/league_providers.dart';
 import 'package:rivalfit/features/profile/presentation/profile_activity.dart';
@@ -264,8 +265,8 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(stepsChannel, null));
       final repo = _AuthRepository();
       final leagueRepo = _LeagueRepository();
-      when(leagueRepo.getMyLeague)
-          .thenAnswer((_) async => (league: null, error: null));
+      when(leagueRepo.getMyLeagues)
+          .thenAnswer((_) async => (leagues: <League>[], error: null));
       final today = DateUtils.dateOnly(DateTime.now());
       final previousMonth = DateTime(today.year, today.month - 1);
       final hasEarlierSteps = StateProvider<bool>((_) => true);
@@ -297,6 +298,7 @@ void main() {
         ProviderScope(
           overrides: [
             authControllerProvider.overrideWith((_) => AuthController(repo)),
+            leagueFileStoreProvider.overrideWithValue(null),
             leagueRepositoryProvider.overrideWithValue(leagueRepo),
             savedTrainingSessionsProvider.overrideWith((_) => Stream.value([])),
             profileStepsProvider.overrideWith((ref, period) async {

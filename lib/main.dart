@@ -181,23 +181,24 @@ class _RivalFitAppState extends ConsumerState<RivalFitApp>
       return;
     }
     try {
-      String? currentLeagueId;
-      if (destination.leagueId != null) {
-        final result = await ref.read(leagueRepositoryProvider).getMyLeague();
+      var leagueIds = const <String>[];
+      final leagueId = destination.leagueId;
+      if (leagueId != null) {
+        final result = await ref.read(leagueRepositoryProvider).getMyLeagues();
         if (!mounted || result.error != null) return;
-        currentLeagueId = result.league?.id;
+        leagueIds = [for (final league in result.leagues) league.id];
       }
       final currentAuth = ref.read(authControllerProvider);
       final location = destination.locationFor(
         userId: currentAuth.status == AuthStatus.authenticated
             ? currentAuth.user?.id
             : null,
-        currentLeagueId: currentLeagueId,
+        leagueIds: leagueIds,
       );
       if (location == null) return;
       ref.read(routerProvider).go(location.toString());
-      if (destination.leagueId != null) {
-        unawaited(ref.read(leagueControllerProvider.notifier).load());
+      if (leagueId != null) {
+        unawaited(ref.read(leagueControllerProvider.notifier).open(leagueId));
       }
     } catch (_) {
       _handledPushes.remove(destination.noticeId);

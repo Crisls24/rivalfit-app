@@ -60,6 +60,7 @@ void main() {
       ProviderScope(
         overrides: [
           authControllerProvider.overrideWith((_) => AuthController(auth)),
+          leagueFileStoreProvider.overrideWithValue(null),
           leagueRepositoryProvider.overrideWithValue(
             DemoLeagueRepository(() => 'me', asMember: false),
           ),

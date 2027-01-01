@@ -29,10 +29,10 @@ class PushRoute {
 
   Uri? locationFor({
     required String? userId,
-    required String? currentLeagueId,
+    required Iterable<String> leagueIds,
   }) {
     if (userId != recipientId ||
-        (leagueId != null && currentLeagueId != leagueId)) {
+        (leagueId != null && !leagueIds.contains(leagueId))) {
       return null;
     }
     return Uri(

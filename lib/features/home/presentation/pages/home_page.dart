@@ -63,6 +63,8 @@ class _HomePageState extends ConsumerState<HomePage> {
     if (widget.pushNotice != null &&
         widget.pushNotice != oldWidget.pushNotice) {
       _index = widget.openLeague ? 1 : 0;
+      // The notice is about one league, even if "Global" was open.
+      if (widget.openLeague) _myLeagueRequests++;
     } else if (widget.openLeague && !oldWidget.openLeague) {
       _index = 1;
     }

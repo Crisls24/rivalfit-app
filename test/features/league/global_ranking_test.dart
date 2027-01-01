@@ -120,6 +120,7 @@ void main() {
       ProviderScope(
         overrides: [
           authControllerProvider.overrideWith((_) => AuthController(auth)),
+          leagueFileStoreProvider.overrideWithValue(null),
           leagueRepositoryProvider.overrideWithValue(
             DemoLeagueRepository(() => 'me', asMember: false),
           ),
@@ -152,7 +153,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(rankings.loads, 0, reason: 'Mi liga must not ask for the ranking');
+    expect(rankings.loads, 0, reason: 'Mis ligas must not ask for the ranking');
     expect(find.text('Escuadra Rival'), findsOneWidget);
     await tester.tap(find.text('Global'));
     await tester.pumpAndSettle();
@@ -179,7 +180,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.text('Mi liga'));
+    await tester.tap(find.text('Mis ligas'));
     await tester.pumpAndSettle();
     expect(find.text('Podio semanal'), findsOneWidget);
   });

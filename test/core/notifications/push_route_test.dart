@@ -14,7 +14,7 @@ void main() {
     final route = PushRoute.fromData(payload)!;
     final location = route.locationFor(
       userId: 'member-1',
-      currentLeagueId: 'league-1',
+      leagueIds: ['league-1'],
     )!;
     expect(location.path, '/home');
     expect(location.queryParameters, {
@@ -25,16 +25,13 @@ void main() {
 
   test('a different session or league cannot open the notice', () {
     final route = PushRoute.fromData(payload)!;
+    expect(route.locationFor(userId: null, leagueIds: ['league-1']), isNull);
     expect(
-      route.locationFor(userId: null, currentLeagueId: 'league-1'),
+      route.locationFor(userId: 'member-2', leagueIds: ['league-1']),
       isNull,
     );
     expect(
-      route.locationFor(userId: 'member-2', currentLeagueId: 'league-1'),
-      isNull,
-    );
-    expect(
-      route.locationFor(userId: 'member-1', currentLeagueId: 'league-2'),
+      route.locationFor(userId: 'member-1', leagueIds: ['league-2']),
       isNull,
     );
   });
@@ -55,12 +52,9 @@ void main() {
     })!;
     expect(route.leagueId, isNull);
     expect(
-      route.locationFor(userId: 'member-1', currentLeagueId: null).toString(),
+      route.locationFor(userId: 'member-1', leagueIds: const []).toString(),
       '/home?tab=training&notice=routine-1',
     );
-    expect(
-      route.locationFor(userId: 'member-2', currentLeagueId: null),
-      isNull,
-    );
+    expect(route.locationFor(userId: 'member-2', leagueIds: const []), isNull);
   });
 }
