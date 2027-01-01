@@ -255,7 +255,7 @@ class _DailyStepsCardState extends ConsumerState<DailyStepsCard>
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Abre los permisos de RivalFit en Ajustes.'),
+          content: Text('Abre los permisos de Retaly en Ajustes.'),
         ),
       );
     }
@@ -274,12 +274,12 @@ class _DailyStepsCardState extends ConsumerState<DailyStepsCard>
     final ready = _status == 'ready' && _steps != null;
     final (detail, actionLabel, method) = switch (_status) {
       'permission' when _denied => (
-        'Permite que RivalFit lea tus pasos en Health Connect.',
+        'Permite que Retaly lea tus pasos en Health Connect.',
         'Revisar permiso',
         'openSettings',
       ),
       'permission' => (
-        'RivalFit lee tus pasos de Health Connect para mostrar tu avance diario.',
+        'Retaly lee tus pasos de Health Connect para mostrar tu avance diario.',
         'Conectar pasos',
         'requestAccess',
       ),

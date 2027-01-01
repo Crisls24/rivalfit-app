@@ -61,7 +61,7 @@ class TrainingView extends ConsumerWidget {
                     children: [
                       const Flexible(
                         child: Text(
-                          'RivalFit',
+                          'Retaly',
                           style: TextStyle(
                             color: AppColors.carbon,
                             fontSize: 31,

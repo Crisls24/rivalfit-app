@@ -28,7 +28,7 @@ class TrainingCameraPanel extends StatelessWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Abre Ajustes de Android → RivalFit → Permisos → Cámara.',
+              'Abre Ajustes de Android → Retaly → Permisos → Cámara.',
             ),
           ),
         );

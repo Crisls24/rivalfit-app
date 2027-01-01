@@ -551,7 +551,7 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile.fromData(log.export(), mimeType: 'text/plain')],
-        fileNameOverrides: ['rivalfit-${log.movement}.txt'],
+        fileNameOverrides: ['retaly-${log.movement}.txt'],
       ),
     );
   }

@@ -1,4 +1,4 @@
-# RivalFit
+# Retaly
 
 App movil de ejercicio competitivo social con verificacion por IA anti-trampas.
 
@@ -10,7 +10,7 @@ enviados a mano.
 
 ## Estado actual
 
-RivalFit ya tiene la base de producto y autenticacion lista. Hoy se puede:
+Retaly ya tiene la base de producto y autenticacion lista. Hoy se puede:
 
 ### Cuenta y perfil
 
