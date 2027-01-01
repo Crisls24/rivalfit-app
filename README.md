@@ -1,213 +1,176 @@
 # Retaly
 
-App movil de ejercicio competitivo social con verificacion por IA anti-trampas.
+[![CI](https://github.com/Crisls24/rivalfit-app/actions/workflows/ci.yml/badge.svg)](https://github.com/Crisls24/rivalfit-app/actions/workflows/ci.yml)
+![Flutter 3.47.1](https://img.shields.io/badge/Flutter-3.47.1-02569B?logo=flutter)
+![Supabase](https://img.shields.io/badge/Supabase-self--hosted-3ECF8E?logo=supabase&logoColor=white)
+![Android 10+](https://img.shields.io/badge/Android-10%2B-34A853?logo=android&logoColor=white)
 
-La idea central: convertir el ejercicio diario en una competencia entre amigos.
-Cada repeticion verificada suma puntos para una liga, alimenta el ranking
-semanal y hace subir el rango personal. La verificacion con camara e IA sera
-on-device (ML Kit), para que el conteo no dependa de trucos ni de datos
-enviados a mano.
+**Haz ejercicio frente a tu celular: la cámara cuenta tus repeticiones y los
+puntos van a la liga que compartes con tus amigos.**
 
-## Estado actual
+[Sitio web y descarga de la beta](https://retaly.iscx.site) ·
+[Código del sitio](https://github.com/Crisls24/rivalfit-site)
 
-Retaly ya tiene la base de producto y autenticacion lista. Hoy se puede:
+![Retaly: reta a tus amigos, que la cámara cuente](docs/images/portada.png)
 
-### Cuenta y perfil
+> **In English:** Retaly is a Flutter fitness app that counts reps with
+> on-device pose detection (ML Kit) and turns them into points for private
+> weekly leagues. It works offline-first, syncs to a self-hosted Supabase
+> backend, and is available as an Android beta.
 
-- Registro e inicio de sesion con correo y contrasena.
-- Recuperacion de contrasena con codigo OTP de 6 digitos enviado por correo.
-- Auto-verificacion del codigo al abrir el enlace de recuperacion.
-- Login social con Google y Facebook mediante OAuth PKCE. El boton de Apple
-  esta preparado para iOS, pero su integracion sigue pendiente.
-- Sesion persistente y restauracion automatica al abrir la app.
-- Onboarding de perfil en 3 pasos: identidad, metricas base y nivel de
-  entrenamiento.
-- Nombre visible, alias, edad, peso, estatura, nivel y foto de perfil.
-- Foto subida a Supabase Storage y perfil guardado en la base de datos.
-- Opcion de omitir el perfil, con recordatorio en la siguiente sesion.
+El proyecto nació como RivalFit. El repositorio y el paquete
+`com.rivalfit.rivalfit` conservan ese nombre.
 
-### Ligas
+## La app
 
-- Crear una liga con nombre, emblema/foto y una apuesta social opcional.
-- Codigo de invitacion automatico de 6 caracteres.
-- Unirse a una liga por codigo o por enlace de invitacion.
-- Limite de 10 miembros validado en el backend.
-- Invitacion por WhatsApp u otras apps, con enlace HTTPS y preview.
-- Busqueda de rivales por alias o nombre para invitarlos.
-- Ranking semanal con top 5 en la tarjeta de liga y clasificacion completa.
-- Perfil de cada miembro, puntos semanales y salida voluntaria de la liga.
-- Deep links para invitaciones, recuperacion de contrasena y callback OAuth.
+| Ligas con podio semanal | Varias ligas por persona | Pasos, ejercicio y calorías |
+| :---: | :---: | :---: |
+| <img src="docs/images/liga.webp" width="240" alt="Podio semanal de una liga con los músculos de cada integrante"> | <img src="docs/images/liga-familia.webp" width="240" alt="Pantalla de otra liga, formada por una familia"> | <img src="docs/images/avance.webp" width="240" alt="Gráficas de calorías estimadas, pasos y minutos de ejercicio"> |
 
-### Navegacion y experiencia
+- **Entrenamiento con cámara:** sentadillas, lagartijas, abdominales y plancha,
+  con corrección de postura en pantalla y por voz.
+- **Ligas privadas:** invitación por código o enlace, podio semanal y ranking
+  global.
+- **Progreso:** 12 rangos globales, niveles por grupo muscular, racha, peso y,
+  desde Android 14, pasos diarios de Health Connect.
+- **Notificaciones push** que abren la liga o el entrenamiento correspondiente.
+- **Cuenta:** correo, Google, recuperación con código y eliminación de la cuenta
+  desde la app.
 
-- Onboarding inicial de 3 slides con video.
-- Shell principal con 4 tabs: Entrenar, Liga, Progreso y Ajustes.
-- Catalogo visual de ejercicios: lagartijas, sentadillas, abdominales, dips y
-  cardio.
-- Resumen semanal, racha y progreso por grupo muscular (estructura visual).
-- Tema claro/oscuro con identidad visual propia.
-- Cierre de sesion y manejo de errores de red/autenticacion con mensajes
-  legibles.
+## Retos técnicos
 
-### Base tecnica
+### Contar repeticiones sin enviar video
 
-- Backend Supabase self-hosted con Auth, PostgreSQL, Storage, Realtime y Edge
-  Functions.
-- Esquema inicial para usuarios, ligas, sesiones, retos, conexiones sociales y
-  datos de smartwatch, con RLS y triggers de ligas.
-- Android App Links para invitaciones HTTPS y scheme propio para OAuth/reset.
-- Tests unitarios de auth, recuperacion, deep links y ligas.
-- CI con `flutter analyze` y `flutter test` en cada push/PR a `main`.
+ML Kit detecta la postura en el teléfono y el conteo ocurre ahí mismo: el video
+no se sube. Cada ejercicio tiene su propio contador en Dart, separado de la
+cámara y de la interfaz, así que se prueba con posturas simuladas.
 
-## Lo que falta por construir
+Una lagartija, por ejemplo, avanza por los estados *extendido → bajando →
+abajo* y solo suma al volver arriba. Para que una mala lectura no cuente ni
+arruine una repetición:
 
-### Prioridad 1 - MVP de entrenamiento
+- Una mediana de tres muestras descarta los saltos del detector.
+- Entrar en una postura exige más que mantenerla, lo que evita parpadeos.
+- El hombro debe bajar de verdad. Levantar las manos o apoyar las rodillas no
+  cuenta.
 
-- [ ] Pantalla de sesion de entrenamiento con camara.
-- [ ] Deteccion de pose on-device con ML Kit para lagartijas, sentadillas,
-  abdominales y dips.
-- [ ] Conteo de repeticiones verificado y logica anti-trampas.
-- [ ] Tutorial animado por ejercicio antes de la primera sesion.
-- [ ] Guardar sesiones reales y calcular puntos semanales a partir de ellas.
-- [ ] Reinicio semanal automatico de puntos.
-- [ ] Conectar el resumen semanal, la racha y la clasificacion a datos reales.
-- [ ] Retos 1v1 entre miembros de una liga.
+Código: [`push_up_counter.dart`](lib/features/exercise/domain/services/push_up_counter.dart)
+y [`pose_tracking.dart`](lib/features/exercise/domain/services/pose_tracking.dart).
 
-### Prioridad 2 - Progreso y notificaciones
+### Entrenar sin conexión
 
-- [ ] Rango global real (Novato, Principiante, etc.) segun repeticiones.
-- [ ] Progreso por grupo muscular (Bronce a Diamante) con datos reales.
-- [ ] Insignias y logros desbloqueables.
-- [ ] Edicion de perfil y metricas desde Ajustes.
-- [ ] Nivel de actividad, idioma y preferencias de notificaciones.
-- [ ] Push notifications con FCM HTTP v1.
-- [ ] Login con Apple y credenciales OAuth de produccion para Google/Facebook.
+Cada sesión se guarda primero en el teléfono y se envía después. Los reintentos
+se espacian cada vez más, y el identificador de la sesión no cambia: si la
+respuesta se pierde y se vuelve a enviar, el servidor no la duplica.
 
-### Prioridad 3 - Cardio y produccion
+Código: [`training_session_repository.dart`](lib/features/exercise/data/repositories/training_session_repository.dart).
 
-- [ ] Integracion con smartwatch para cardio (Wear OS / watchOS).
-- [ ] Sincronizacion de datos de frecuencia cardiaca y sesiones de cardio.
-- [ ] Despliegue de produccion en servidor Linux.
-- [ ] Backups automaticos de la base de datos.
-- [ ] SMTP real para correos transaccionales.
-- [ ] Monitoreo, logs y endurecimiento de seguridad.
-- [ ] Mas tests de integracion, widgets y flujos end-to-end.
+### Puntos que decide el servidor
 
-## Stack
+La app envía resultados, no puntos. PostgreSQL valida cada sesión, decide a qué
+liga pertenece y calcula la clasificación. Las políticas RLS impiden que un
+cliente modifique una sesión ya registrada.
 
-- **App:** Flutter + Dart
-- **Estado:** Riverpod
-- **Navegacion:** GoRouter
-- **Backend:** Supabase self-hosted (PostgreSQL, Auth, Storage, Realtime, Edge
-  Functions)
-- **Deep links:** `app_links` + Android App Links
-- **Media:** `image_picker`, `video_player`, Supabase Storage
-- **UI:** Google Fonts, Flutter Animate, SVG
-- **Compartir:** `share_plus`
-- **Notificaciones:** FCM HTTP v1 (pendiente)
+Código: [`training_sessions_v1.sql`](infra/sql/training_sessions_v1.sql)
+y [`exercise_points_v1.sql`](infra/sql/exercise_points_v1.sql).
 
-## Plataformas
+## Arquitectura
 
-Android 10+ / iOS 15+.
-
-El paquete de la app es `com.rivalfit.rivalfit`, usado por los deep links de
-OAuth y recuperacion.
-
-## Arquitectura del proyecto
-
+```mermaid
+flowchart LR
+  subgraph Telefono["Teléfono"]
+    Camara["Cámara"] --> MLKit["ML Kit<br/>postura"]
+    MLKit --> Contador["Contador<br/>de repeticiones"]
+    Contador --> Local["Historial local"]
+  end
+  Local -->|"sesión, sin video"| RPC["Funciones SQL"]
+  subgraph Supabase["Supabase self-hosted"]
+    RPC --> DB[("PostgreSQL<br/>con RLS")]
+    DB --> Ranking["Ligas y ranking"]
+  end
+  Ranking --> App["Pantallas de la app"]
+  DB --> Push["Avisos por FCM"]
 ```
+
+El código se organiza por funcionalidad. Las más grandes separan `domain`
+(reglas), `data` (servidor y archivos) y `presentation` (pantallas y estado).
+
+```text
 lib/
-  app/          # Router, tema y widgets compartidos
-  core/         # Deep links, errores y utilidades transversales
-  features/
-    auth/       # Login, signup, recuperacion, sesion y perfil
-    profile/    # Onboarding de perfil en 3 pasos
-    home/       # Shell principal y tabs Entrenar/Progreso/Ajustes
-    league/     # Ligas, ranking, invitaciones y busqueda de rivales
-    exercise/   # Catalogo de ejercicios y pantallas de sesion/tutorial
-test/           # Tests unitarios y de widgets
+├── app/           # Rutas, tema y widgets compartidos
+├── core/          # Enlaces profundos, notificaciones, pasos e imágenes
+└── features/
+    ├── auth/      # Registro, sesión y recuperación
+    ├── exercise/  # Cámara, contadores y sincronización
+    ├── home/      # Entrenar, progreso, perfil y ajustes
+    ├── league/    # Ligas, invitaciones y clasificaciones
+    ├── legal/     # Términos, privacidad y consentimiento
+    └── profile/   # Datos personales y peso
+infra/sql/         # Funciones, políticas y reglas de puntos
+supabase/          # Edge Function para eliminar la cuenta
+test/              # Pruebas unitarias y de widgets
 ```
 
-El backend vive en una instancia Supabase self-hosted separada. Este repo
-contiene el cliente Flutter; la configuracion de infraestructura, secretos y
-documentos internos no se versiona aqui.
+| Área | Tecnología |
+| --- | --- |
+| App | Flutter, Dart, Riverpod, GoRouter |
+| Visión | Google ML Kit Pose Detection |
+| Android nativo | Kotlin: Health Connect y voz |
+| Backend | Supabase self-hosted: PostgreSQL, Auth, Storage, Edge Functions |
+| Notificaciones | Firebase Cloud Messaging |
+| Calidad | `flutter analyze`, `flutter test` y GitHub Actions |
 
-## Dev setup
+## Ejecutar el proyecto
 
-Para probar las notificaciones en Android, coloca en
-`android/app/google-services.json` la configuración del cliente
-`com.rivalfit.rivalfit` del mismo proyecto Firebase que usa el servidor.
-La compilación sin ese archivo arranca con las notificaciones deshabilitadas.
+Necesitas [FVM](https://fvm.app), el SDK de Android y una instancia de Supabase.
+La cámara se prueba mejor en un teléfono real.
 
-La version de Flutter esta fijada con [FVM](https://fvm.app) en `.fvmrc`
-(Flutter 3.47.1). No uses tu Flutter global.
-
-1. Clona el repo:
-
-   ```sh
-   git clone https://github.com/Crisls24/rivalfit-app.git
-   cd rivalfit-app
-   ```
-
-2. Instala la version fijada de Flutter:
-
-   ```sh
-   fvm install
-   ```
-
-3. Descarga las dependencias:
-
-   ```sh
-   fvm flutter pub get
-   ```
-
-4. Consigue la URL y la `anon key` de tu instancia de Supabase. Pide las
-   credenciales de desarrollo al equipo o usa tu propia instancia local.
-
-5. Corre la app con los `--dart-define`:
-
-   ```powershell
-   fvm flutter run --dart-define=SUPABASE_URL="<URL_DE_TU_SUPABASE>" --dart-define=SUPABASE_ANON_KEY="<ANON_KEY>" --dart-define=TRAINING_SYNC_ENABLED=true
-   ```
-
-Tambien puedes compilar un APK con los mismos valores:
-
-```powershell
-fvm flutter build apk --debug --dart-define=SUPABASE_URL="<URL_DE_TU_SUPABASE>" --dart-define=SUPABASE_ANON_KEY="<ANON_KEY>" --dart-define=TRAINING_SYNC_ENABLED=true
+```sh
+git clone https://github.com/Crisls24/rivalfit-app.git
+cd rivalfit-app
+fvm install
+fvm flutter pub get
 ```
 
-> Importante: los `--dart-define` se necesitan tanto en `run` como en
-> `build apk`. Si compilas sin `SUPABASE_ANON_KEY`, el cliente envia una API key
-> vacia, el gateway responde HTTP 401 en texto plano y la app muestra "No
-> pudimos conectar con el servidor" en todos los flujos de Auth.
->
-> `TRAINING_SYNC_ENABLED=true` tambien va en ambos comandos: sin ese valor las
-> sesiones nuevas se quedan en el telefono y no suman a Progreso ni a Liga.
+Ejecuta la app con los datos de tu servidor:
 
-Para editar en VS Code instala las extensiones recomendadas
-(`.vscode/extensions.json`). La configuracion de VS Code usa el SDK de FVM y
-`.vscode/launch.json` te pedira la URL y la `anon key` al iniciar la sesion de
-depuracion; no se guardan en el repositorio.
+```sh
+fvm flutter run --dart-define=SUPABASE_URL="<URL>" --dart-define=SUPABASE_ANON_KEY="<ANON_KEY>" --dart-define=TRAINING_SYNC_ENABLED=true
+```
 
-## Comandos utiles
+| Variable | Si falta |
+| --- | --- |
+| `SUPABASE_URL` | La app apunta al servidor de la beta |
+| `SUPABASE_ANON_KEY` | El servidor rechaza las peticiones y no se puede iniciar sesión |
+| `TRAINING_SYNC_ENABLED` | Las sesiones se quedan en el teléfono y no suman puntos |
+
+Las notificaciones son opcionales: requieren tu propio
+`android/app/google-services.json`. Sin ese archivo, la app funciona con ellas
+desactivadas.
+
+`infra/sql/` contiene los cambios que usa la app, no una instalación completa:
+el esquema base y la configuración del servidor están en un repositorio privado.
+
+### Pruebas
 
 ```sh
 fvm flutter analyze
 fvm flutter test
-fvm flutter run --dart-define=SUPABASE_URL="<URL_DE_TU_SUPABASE>" --dart-define=SUPABASE_ANON_KEY="<ANON_KEY>" --dart-define=TRAINING_SYNC_ENABLED=true
 ```
 
-## CI
+Las pruebas cubren los contadores, la sincronización sin conexión, las ligas, la
+autenticación y los enlaces profundos. GitHub Actions ejecuta ambos comandos en
+cada push y pull request a `main`.
 
-`.github/workflows/ci.yml` corre `flutter analyze` y `flutter test` en cada
-push/PR a `main`, usando la version de Flutter fijada en `.fvmrc`.
+## Estado
 
-## Seguridad y datos sensibles
+Beta pública para Android. Lo que falta:
 
-- No versiones `.env`, tokens, contrasenas, `service_role` keys, secretos de
-  OAuth, tokens de Cloudflare ni claves de service account de Firebase.
-- La `anon key` es una clave publica de cliente, pero aun asi debe gestionarse
-  por entorno y no reutilizarse entre desarrollo y produccion.
-- Este README usa placeholders a proposito: no contiene credenciales reales.
-- Los documentos internos, la infraestructura y los scripts quedan fuera del
-  repositorio publico mediante `.gitignore`.
+- **iOS:** el proyecto existe, pero la cámara, los pasos y las notificaciones
+  están desarrollados para Android.
+- **Inicio de sesión** con Apple y Facebook.
+- **Retos 1 contra 1** y entrenamiento de cardio.
+
+## Autor
+
+Desarrollado por [Cristopher (@Crisls24)](https://github.com/Crisls24).
