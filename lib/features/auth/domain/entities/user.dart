@@ -111,6 +111,13 @@ class User {
   /// Null until the person answers, as in accounts older than the question.
   final FigureChoice? figureChoice;
 
+  /// Version of the Terms and the Privacy Notice this person accepted last.
+  final String? legalVersion;
+
+  /// Version with which the person let the app keep their weight and height.
+  /// Null if never.
+  final String? healthVersion;
+
   BodyFigure? get bodyFigure => figureChoice?.figure;
 
   const User({
@@ -128,5 +135,7 @@ class User {
     this.heightCm,
     this.ageYears,
     this.figureChoice,
+    this.legalVersion,
+    this.healthVersion,
   });
 }

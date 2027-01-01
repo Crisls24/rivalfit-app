@@ -23,12 +23,13 @@ class SupabaseAuthDataSource {
     required String email,
     required String password,
     required String displayName,
+    Map<String, dynamic> metadata = const {},
   }) async {
     return await _auth
         .signUp(
           email: email,
           password: password,
-          data: {'display_name': displayName},
+          data: {'display_name': displayName, ...metadata},
         )
         .timeout(_requestTimeout);
   }
@@ -67,7 +68,7 @@ class SupabaseAuthDataSource {
     await _auth.signOut();
   }
 
-  /// Envia el email de recuperacion con el codigo OTP de 6 digitos
+  /// Envia el email de recuperacion con el codigo OTP
   /// (GOTRUE_MAILER_OTP_EXP=600 en el backend). Responde 200 identico para
   /// emails inexistentes (anti-enumeracion servida por GoTrue).
   Future<void> sendRecoveryCode(String email) async {

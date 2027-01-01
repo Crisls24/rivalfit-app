@@ -1,12 +1,20 @@
 import 'dart:typed_data';
 import 'package:rivalfit/core/error/failures.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
+import 'package:rivalfit/features/legal/legal_permission.dart';
 
 abstract class AuthRepository {
   Future<({User? user, Failure? error})> signUpWithEmail({
     required String email,
     required String password,
     required String displayName,
+    String? legalVersion,
+  });
+
+  /// Saves which version of the legal texts the person agreed to, and when.
+  Future<({User? user, Failure? error})> acceptLegal(
+    String version, {
+    Set<LegalPermission> permissions = const {LegalPermission.legal},
   });
 
   Future<({User? user, Failure? error})> signInWithEmail({

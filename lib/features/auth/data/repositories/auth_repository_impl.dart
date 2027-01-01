@@ -5,6 +5,7 @@ import 'package:rivalfit/features/auth/domain/entities/user.dart' as domain;
 import 'package:rivalfit/features/auth/domain/repositories/auth_repository.dart';
 import 'package:rivalfit/core/error/failures.dart';
 import 'package:rivalfit/features/auth/data/datasources/supabase_auth_data_source.dart';
+import 'package:rivalfit/features/legal/legal_permission.dart';
 
 class AuthRepositoryImpl implements AuthRepository {
   final SupabaseAuthDataSource dataSource;
@@ -16,12 +17,16 @@ class AuthRepositoryImpl implements AuthRepository {
     required String email,
     required String password,
     required String displayName,
+    String? legalVersion,
   }) async {
     try {
       final response = await dataSource.signUpWithEmail(
         email: email,
         password: password,
         displayName: displayName,
+        metadata: legalVersion == null
+            ? const {}
+            : _legalAcceptance(legalVersion, const {LegalPermission.legal}),
       );
       final user = _mapUser(response.user);
       return (user: user, error: null);
@@ -35,6 +40,37 @@ class AuthRepositoryImpl implements AuthRepository {
         user: null,
         error: ServerFailure(message: _friendlyServerMessage(e.toString())),
       );
+    }
+  }
+
+  /// The server keeps its own record, with its own date, of each change.
+  static Map<String, dynamic> _legalAcceptance(
+    String version,
+    Set<LegalPermission> permissions,
+  ) {
+    final now = DateTime.now().toUtc().toIso8601String();
+    return {
+      for (final permission in permissions) ...{
+        '${permission.name}_version': version,
+        '${permission.name}_accepted_at': now,
+      },
+    };
+  }
+
+  @override
+  Future<({domain.User? user, Failure? error})> acceptLegal(
+    String version, {
+    Set<LegalPermission> permissions = const {LegalPermission.legal},
+  }) async {
+    try {
+      await dataSource.updateUserMetadata(
+        _legalAcceptance(version, permissions),
+      );
+      return (user: _mapUser(dataSource.getCurrentSupabaseUser()), error: null);
+    } on supabase.AuthException catch (e) {
+      return (user: null, error: AuthFailure(message: e.message));
+    } catch (e) {
+      return (user: null, error: ServerFailure(message: e.toString()));
     }
   }
 
@@ -285,6 +321,8 @@ class AuthRepositoryImpl implements AuthRepository {
       heightCm: (metadata['height_cm'] as num?)?.toInt(),
       ageYears: (metadata['age_years'] as num?)?.toInt(),
       figureChoice: domain.FigureChoice.fromStorage(metadata['body_figure']),
+      legalVersion: metadata['legal_version'] as String?,
+      healthVersion: metadata['health_version'] as String?,
     );
   }
 
@@ -308,12 +346,22 @@ class AuthRepositoryImpl implements AuthRepository {
     switch (e.code) {
       case 'otp_expired':
         return 'Código incorrecto o expirado. Solicita uno nuevo.';
-      case 'over_request_rate_limit':
-      case 'over_email_send_rate_limit':
-        return 'Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.';
       default:
-        return _friendlyServerMessage(e.message);
+        return _friendlyAuthMessage(e);
     }
+  }
+
+  /// Lo que puede responder el servidor en cualquier pantalla de la cuenta.
+  String _friendlyAuthMessage(supabase.AuthException e) {
+    if (e.statusCode == '429' || (e.code ?? '').endsWith('_rate_limit')) {
+      return 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.';
+    }
+    return switch (e.code) {
+      'weak_password' =>
+        'Esa contraseña no es segura. Usa al menos 8 caracteres, con letras y números.',
+      'same_password' => 'La contraseña nueva debe ser distinta a la anterior.',
+      _ => _friendlyServerMessage(e.message),
+    };
   }
 
   /// Detecta errores de conexion (gateway, timeout, decode) y los traduce a
@@ -347,7 +395,7 @@ class AuthRepositoryImpl implements AuthRepository {
         msg.contains('email not allowed')) {
       return 'El correo no es válido. Verifícalo e inténtalo de nuevo.';
     }
-    return _friendlyServerMessage(e.message);
+    return _friendlyAuthMessage(e);
   }
 
   /// Mensajes claros para el inicio de sesion.
@@ -361,6 +409,6 @@ class AuthRepositoryImpl implements AuthRepository {
         msg.contains('email not confirmed')) {
       return 'Confirma tu correo antes de iniciar sesión.';
     }
-    return _friendlyServerMessage(e.message);
+    return _friendlyAuthMessage(e);
   }
 }

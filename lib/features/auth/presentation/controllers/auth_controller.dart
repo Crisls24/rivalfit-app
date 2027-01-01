@@ -8,6 +8,7 @@ import 'package:rivalfit/core/error/failures.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_providers.dart';
 import 'package:rivalfit/features/auth/domain/repositories/auth_repository.dart';
+import 'package:rivalfit/features/legal/legal_permission.dart';
 
 enum AuthStatus { initial, loading, authenticated, unauthenticated, error }
 
@@ -141,6 +142,7 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
     required String email,
     required String password,
     required String displayName,
+    String? legalVersion,
   }) async {
     state = state.copyWith(status: AuthStatus.loading);
     try {
@@ -148,6 +150,7 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
         email: email,
         password: password,
         displayName: displayName,
+        legalVersion: legalVersion,
       );
       if (result.user != null) {
         state = state.copyWith(
@@ -318,6 +321,17 @@ class AuthController extends StateNotifier<AuthState> with WidgetsBindingObserve
     final result = await _repo.uploadAvatar(bytes: bytes, fileName: fileName);
     if (result.url != null) return (url: result.url, error: null);
     return (url: null, error: result.error?.message ?? 'No se pudo subir la foto');
+  }
+
+  /// False when it could not be saved. The router reacts to the new user.
+  Future<bool> acceptLegal(
+    String version, {
+    Set<LegalPermission> permissions = const {LegalPermission.legal},
+  }) async {
+    final result = await _repo.acceptLegal(version, permissions: permissions);
+    if (result.user == null) return false;
+    state = state.copyWith(user: result.user, errorMessage: null);
+    return true;
   }
 
   Future<bool> saveProfileSettings({
