@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart'
+    show BodyFigure;
 import 'package:rivalfit/features/exercise/domain/models/exercise.dart';
 import 'package:rivalfit/features/exercise/domain/models/training_session.dart';
 import 'package:rivalfit/features/home/presentation/widgets/muscle_map_card.dart';
@@ -42,9 +45,13 @@ class LeagueStandings extends StatelessWidget {
     super.key,
     required this.members,
     required this.currentUserId,
+    this.ownFigure = BodyFigure.male,
   });
   final List<LeagueMember> members;
   final String? currentUserId;
+
+  /// The account's own choice, which is newer than the one in the ranking.
+  final BodyFigure ownFigure;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +65,7 @@ class LeagueStandings extends StatelessWidget {
         MaterialPageRoute(
           builder: (_) => member.userId == currentUserId
               ? _LeagueMemberPage(
+                  figure: ownFigure,
                   member: member,
                   position: leaguePosition(members, index),
                 )
@@ -106,6 +114,9 @@ class LeagueStandings extends StatelessWidget {
                           member: members[index],
                           position: leaguePosition(members, index),
                           self: members[index].userId == currentUserId,
+                          figure: members[index].userId == currentUserId
+                              ? ownFigure
+                              : members[index].figure ?? BodyFigure.male,
                           height: height,
                           leading:
                               !emptyWeek && leaguePosition(members, index) == 1,
@@ -120,7 +131,11 @@ class LeagueStandings extends StatelessWidget {
           ),
         ),
         if (winner != null && members.length > 1)
-          _AwardCard(member: winner, onTap: () => openMember(winner)),
+          _AwardCard(
+            member: winner,
+            self: winner.userId == currentUserId,
+            onTap: () => openMember(winner),
+          ),
         if (members.length > 3) ...[
           const SizedBox(height: 20),
           const Text('Clasificación', style: _heading),
@@ -146,12 +161,14 @@ class _PodiumEntry extends StatelessWidget {
     required this.leading,
     required this.self,
     required this.emptyWeek,
+    required this.figure,
     required this.onTap,
   });
   final LeagueMember member;
   final int position;
   final double height;
   final bool leading, self, emptyWeek;
+  final BodyFigure figure;
   final VoidCallback onTap;
 
   @override
@@ -192,6 +209,7 @@ class _PodiumEntry extends StatelessWidget {
                   child: SizedBox(
                     height: leading ? height : height / 1.15,
                     child: MuscleBodyMap(
+                      figure: figure,
                       legReps: member.legReps ?? 0,
                       chestArmReps: member.chestArmReps ?? 0,
                       coreReps: member.coreTotal ?? 0,
@@ -341,64 +359,132 @@ class _StandingRow extends StatelessWidget {
 }
 
 class _AwardCard extends StatelessWidget {
-  const _AwardCard({required this.member, required this.onTap});
+  const _AwardCard({
+    required this.member,
+    required this.self,
+    required this.onTap,
+  });
   final LeagueMember member;
+  final bool self;
   final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) {
     final award = member.dailyAward!;
     final date = '${award.day.day}/${award.day.month}';
+    final running =
+        !award.closed && leagueDayTimeLeft(award.day, DateTime.now()) != null;
+    final points = award.points;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Material(
-        color: AppColors.volt,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${award.closed ? 'GANADOR DEL DÍA' : 'LIDERATO EN CURSO'} · $date',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: .5,
+        color: Colors.transparent,
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(19),
+            gradient: const RadialGradient(
+              center: Alignment(.75, -.1),
+              radius: 1.2,
+              colors: [Color(0xff4b5230), Color(0xff262628), Color(0xff18181a)],
+            ),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(19),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: AppColors.volt,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            child: Text(
+                              award.closed
+                                  ? 'GANADOR DEL DÍA · $date'
+                                  : running
+                                  ? 'LÍDER DE HOY'
+                                  : 'LÍDER DEL DÍA · $date',
+                              style: const TextStyle(
+                                color: AppColors.carbon,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: .4,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        // Long names shrink before they are cut.
+                        LayoutBuilder(
+                          builder: (context, box) => FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: box.maxWidth * 1.6,
+                              ),
+                              child: Text(
+                                self ? '¡Eres tú!' : member.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w900,
+                                  height: 1.2,
+                                  letterSpacing: -.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Wrap(
+                          spacing: 10,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              points == null
+                                  ? '${award.reps} ${award.reps == 1 ? 'rep' : 'reps'}'
+                                  : '$points ${points == 1 ? 'punto' : 'puntos'}',
+                              style: const TextStyle(
+                                color: AppColors.volt,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            if (running) _DayTimeLeft(day: award.day),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    LeagueMemberAvatar(member: member, size: 48),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            member.name,
-                            style: _heading,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            '${award.reps} reps confirmadas',
-                            style: const TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                          const Text(
-                            'Más repeticiones del día',
-                            style: TextStyle(fontSize: 12),
-                          ),
-                        ],
+                  const SizedBox(width: 12),
+                  ExcludeSemantics(
+                    child: DecoratedBox(
+                      decoration: const BoxDecoration(
+                        color: AppColors.volt,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2.5),
+                        child: LeagueMemberAvatar(member: member, size: 68),
                       ),
                     ),
-                    const Icon(Icons.emoji_events_outlined, size: 40),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -407,22 +493,96 @@ class _AwardCard extends StatelessWidget {
   }
 }
 
+/// Time until the league day ends, or null once it has ended. The server closes
+/// each day at midnight in Mexico City, which is UTC-6 all year.
+@visibleForTesting
+String? leagueDayTimeLeft(DateTime day, DateTime now) {
+  final left = DateTime.utc(
+    day.year,
+    day.month,
+    day.day + 1,
+    6,
+  ).difference(now);
+  if (left <= Duration.zero) return null;
+  final minutes = left.inMinutes % 60;
+  if (left.inHours == 0) {
+    return minutes == 0
+        ? 'Termina en menos de 1 min'
+        : 'Termina en $minutes min';
+  }
+  return 'Termina en ${left.inHours} h${minutes == 0 ? '' : ' $minutes min'}';
+}
+
+class _DayTimeLeft extends StatefulWidget {
+  const _DayTimeLeft({required this.day});
+  final DateTime day;
+
+  @override
+  State<_DayTimeLeft> createState() => _DayTimeLeftState();
+}
+
+class _DayTimeLeftState extends State<_DayTimeLeft> {
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => setState(() {}),
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Icon(Icons.schedule_rounded, size: 14, color: Colors.white70),
+      const SizedBox(width: 4),
+      Flexible(
+        child: Text(
+          leagueDayTimeLeft(widget.day, DateTime.now()) ?? 'Día terminado',
+          style: const TextStyle(
+            color: Colors.white70,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
 class _LeagueMemberPage extends StatelessWidget {
-  const _LeagueMemberPage({required this.member, required this.position});
+  const _LeagueMemberPage({
+    required this.member,
+    required this.position,
+    required this.figure,
+  });
 
   final LeagueMember member;
   final int position;
+  final BodyFigure figure;
 
   @override
   Widget build(BuildContext context) {
     final last = member.lastSession;
+    final ended = last?.endedAt.toLocal();
     final alias = member.alias?.trim();
     final exercise = last == null
         ? null
         : TrainingMovement.forId(last.exercise)?.label ?? last.exercise;
 
+    final textTheme = Theme.of(context).textTheme
+        .apply(bodyColor: AppColors.carbon, displayColor: AppColors.carbon);
     return Theme(
-      data: ThemeData.light(useMaterial3: true),
+      data: ThemeData.light(useMaterial3: true).copyWith(textTheme: textTheme),
       child: Scaffold(
         backgroundColor: AppColors.base,
         appBar: AppBar(
@@ -496,8 +656,7 @@ class _LeagueMemberPage extends StatelessWidget {
                         '$exercise · ${last.reps} ${last.reps == 1 ? 'repetición' : 'repeticiones'}',
                       ),
                       Text(
-                        MaterialLocalizations.of(context)
-                            .formatShortDate(last.endedAt.toLocal()),
+                        '${ended!.day}/${ended.month}/${ended.year}',
                         style: const TextStyle(color: AppColors.grayMain),
                       ),
                     ] else
@@ -511,23 +670,28 @@ class _LeagueMemberPage extends StatelessWidget {
               const SizedBox(height: 14),
               if (member.hasMap)
                 MuscleMapCard(
+                  figure: figure,
                   legReps: member.legReps!,
                   chestArmReps: member.chestArmReps!,
                   coreTotal: member.coreTotal,
                   initialGroup: member.featured ?? MuscleGroup.legs,
                 )
               else
-                const _MemberPanel(
+                _MemberPanel(
                   child: Column(
                     children: [
-                      Text('Mapa muscular', style: _heading),
-                      SizedBox(height: 12),
+                      const Text('Mapa muscular', style: _heading),
+                      const SizedBox(height: 12),
                       SizedBox(
                         height: 130,
-                        child: MuscleBodyMap(legReps: 0, chestArmReps: 0),
+                        child: MuscleBodyMap(
+                          figure: figure,
+                          legReps: 0,
+                          chestArmReps: 0,
+                        ),
                       ),
-                      SizedBox(height: 12),
-                      Text(
+                      const SizedBox(height: 12),
+                      const Text(
                         'Sin mapa muscular disponible.',
                         style: TextStyle(color: AppColors.grayMain),
                         textAlign: TextAlign.center,

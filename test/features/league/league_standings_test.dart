@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart';
 import 'package:rivalfit/features/home/presentation/widgets/muscle_map_card.dart';
 import 'package:rivalfit/features/league/domain/models/league.dart';
 import 'package:rivalfit/features/league/presentation/widgets/league_standings.dart';
@@ -12,6 +13,7 @@ LeagueMember member(
   int? legs,
   int? chest,
   int? core,
+  BodyFigure? figure,
   String? alias,
   DailyAward? award,
   LeagueSession? session,
@@ -24,15 +26,22 @@ LeagueMember member(
   legReps: legs,
   chestArmReps: chest,
   coreTotal: core,
+  figure: figure,
   dailyAward: award,
   lastSession: session,
 );
 
-Future<void> showBoard(WidgetTester tester, List<LeagueMember> members) async {
+Future<void> showBoard(
+  WidgetTester tester,
+  List<LeagueMember> members, {
+  bool perExercise = false,
+  BodyFigure ownFigure = BodyFigure.male,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         savedTrainingSessionsProvider.overrideWith((_) => Stream.value([])),
+        exercisePointsActiveProvider.overrideWith((_) async => perExercise),
       ],
       child: MaterialApp(
         theme: ThemeData(platform: TargetPlatform.android),
@@ -40,7 +49,11 @@ Future<void> showBoard(WidgetTester tester, List<LeagueMember> members) async {
           body: SingleChildScrollView(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: LeagueStandings(members: members, currentUserId: 'me'),
+              child: LeagueStandings(
+                members: members,
+                currentUserId: 'me',
+                ownFigure: ownFigure,
+              ),
             ),
           ),
         ),
@@ -211,28 +224,98 @@ void main() {
   testWidgets(
     'only a dated shared award is presented, ahead of the remaining rows',
     (tester) async {
-      for (final closed in [false, true]) {
+      for (final (closed, points, label) in [
+        (false, null, '12 reps'),
+        (true, 24, '24 puntos'),
+      ]) {
         await showBoard(tester, [
           member(
             'Ana',
             12,
-            award: (reps: 12, day: DateTime(2026, 11, 24), closed: closed),
+            award: (
+              reps: 12,
+              points: points,
+              day: DateTime(2026, 11, 24),
+              closed: closed,
+            ),
           ),
           member('Beto', 9),
           member('Cris', 8),
           member('me', 4),
         ]);
         final award = find.textContaining(
-          closed ? 'GANADOR DEL DÍA' : 'LIDERATO EN CURSO',
+          closed ? 'GANADOR DEL DÍA · 24/11' : 'LÍDER DEL DÍA · 24/11',
         );
         expect(
           tester.getTopLeft(award).dy,
           lessThan(tester.getTopLeft(find.text('Clasificación')).dy),
         );
-        expect(find.text('12 reps confirmadas'), findsOneWidget);
+        expect(find.text(label), findsOneWidget);
       }
     },
   );
+
+  test('the league day ends at midnight in Mexico City', () {
+    final day = DateTime(2026, 12, 31);
+    String? at(int day, int hour, int minute) => leagueDayTimeLeft(
+      DateTime(2026, 12, 31),
+      DateTime.utc(2027, 1, day, hour, minute),
+    );
+    expect(
+      leagueDayTimeLeft(day, DateTime.utc(2026, 12, 31, 6)),
+      'Termina en 24 h',
+    );
+    expect(at(1, 0, 40), 'Termina en 5 h 20 min');
+    expect(at(1, 5, 45), 'Termina en 15 min');
+    expect(at(1, 6, 0), isNull);
+  });
+
+  testWidgets('today\'s leader fits a small phone with large text', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final today = DateTime.now().toUtc().subtract(const Duration(hours: 6));
+    DailyAward award(int points) =>
+        (reps: 3, points: points, day: today, closed: false);
+    await showBoard(tester, [
+      member('Ana', 9, alias: 'UnAliasLarguísimoSinEspacios', award: award(75)),
+      member('me', 4),
+    ]);
+    expect(find.text('LÍDER DE HOY'), findsOneWidget);
+    expect(find.text('75 puntos'), findsOneWidget);
+    expect(find.textContaining('Termina en'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await showBoard(tester, [
+      member('me', 9, award: award(1)),
+      member('Ana', 4),
+    ]);
+    expect(find.text('¡Eres tú!'), findsOneWidget);
+    expect(find.text('1 punto'), findsOneWidget);
+  });
+
+  testWidgets('the picker explains the value of every exercise', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await showBoard(tester, [
+      member('Ana', 9),
+      member('me', 4),
+    ], perExercise: true);
+    await tester.tap(find.byKey(const ValueKey('member-Ana')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Sumar puntos'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('· 2 puntos por repetición'), findsNWidgets(2));
+    expect(find.textContaining('· 1 punto por repetición'), findsOneWidget);
+    expect(find.textContaining('· 1 punto cada 3 segundos'), findsOneWidget);
+    expect(find.text('Entrenamiento personal'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('a shared core total paints the podium and the profiles', (
     tester,
@@ -257,6 +340,9 @@ void main() {
     expect(find.bySemanticsLabel('70 reps y segundos'), findsOneWidget);
     expect(find.text('Tú · 20'), findsOneWidget);
     expect(find.text('Historial personal'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Piernas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Historial personal'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
 
@@ -266,5 +352,41 @@ void main() {
     expect(find.widgetWithText(ChoiceChip, 'Piernas'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, 'Abdomen'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('each map uses the figure its member chose', (tester) async {
+    await showBoard(tester, [
+      member('unset', 95, legs: 5, chest: 5),
+      member('other', 90, legs: 5, chest: 5, figure: BodyFigure.female),
+      // The ranking may still carry the figure I had before.
+      member('me', 80, legs: 5, chest: 5, figure: BodyFigure.male),
+    ], ownFigure: BodyFigure.female);
+    BodyFigure figureOf(Finder scope) => tester
+        .widget<MuscleBodyMap>(
+          find.descendant(of: scope, matching: find.byType(MuscleBodyMap)),
+        )
+        .figure;
+    expect(
+      figureOf(find.byKey(const ValueKey('member-me'))),
+      BodyFigure.female,
+    );
+    expect(
+      figureOf(find.byKey(const ValueKey('member-other'))),
+      BodyFigure.female,
+    );
+    expect(
+      figureOf(find.byKey(const ValueKey('member-unset'))),
+      BodyFigure.male,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('member-other')));
+    await tester.pumpAndSettle();
+    expect(figureOf(find.byType(Scaffold).last), BodyFigure.female);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('member-me')));
+    await tester.pumpAndSettle();
+    expect(figureOf(find.byType(MuscleMapCard)), BodyFigure.female);
   });
 }

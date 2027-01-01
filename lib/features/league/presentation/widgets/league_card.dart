@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:rivalfit/core/widgets/photo_editor.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart'
+    show BodyFigure;
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:rivalfit/features/exercise/domain/models/saved_training_session.dart';
 import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
@@ -30,6 +32,7 @@ class JoinedLeagueView extends ConsumerWidget {
           id: state.user?.id,
           alias: state.user?.alias,
           photoUrl: state.user?.photoUrl,
+          figure: state.user?.bodyFigure ?? BodyFigure.male,
         ),
       ),
     );
@@ -143,36 +146,22 @@ class JoinedLeagueView extends ConsumerWidget {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
               children: [
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 10,
-                  children: [
-                    const Text(
-                      'RivalFit',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                        fontStyle: FontStyle.italic,
-                        letterSpacing: -1.2,
+                if (league.isDemo)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
                       ),
+                      decoration: BoxDecoration(
+                        color: AppColors.panelSoft,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text('Datos de prueba'),
                     ),
-                    if (league.isDemo)
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: AppColors.panelSoft,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          child: Text('Datos de prueba'),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
+                  ),
                 Row(
                   children: [
                     if (canEditPhoto)
@@ -279,7 +268,11 @@ class JoinedLeagueView extends ConsumerWidget {
                 if (state.rankingLoading && roster.isEmpty)
                   const LinearProgressIndicator(),
                 if (members.isNotEmpty)
-                  LeagueStandings(members: members, currentUserId: currentId)
+                  LeagueStandings(
+                    members: members,
+                    currentUserId: currentId,
+                    ownFigure: account.figure,
+                  )
                 else if (!state.rankingLoading && state.rankingError == null)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 20),

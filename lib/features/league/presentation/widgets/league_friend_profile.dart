@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart'
+    show BodyFigure;
 import 'package:rivalfit/features/exercise/domain/models/exercise.dart';
 import 'package:rivalfit/features/exercise/domain/models/training_session.dart';
 import 'package:rivalfit/features/home/presentation/widgets/exercise_pose_icon.dart';
@@ -349,7 +351,10 @@ class _FriendMuscleMapState extends State<_FriendMuscleMap> {
           const Text('Mapa muscular', style: _title),
           if (groups.isNotEmpty) ...[
             Text(
-              isCore ? 'Historial personal' : 'Historial de Liga',
+              // Servers that share the core total count the whole history.
+              friend.coreTotal == null
+                  ? 'Historial de Liga'
+                  : 'Historial personal',
               style: _detail,
             ),
             const SizedBox(height: 5),
@@ -394,6 +399,7 @@ class _FriendMuscleMapState extends State<_FriendMuscleMap> {
                   ),
                   child: Center(
                     child: MuscleBodyMap(
+                      figure: friend.figure ?? BodyFigure.male,
                       legReps: friend.legReps ?? 0,
                       chestArmReps: friend.chestArmReps ?? 0,
                       coreReps: friend.coreTotal ?? 0,
@@ -551,10 +557,7 @@ class _DailyResult extends StatelessWidget {
                 award.closed ? 'Ganador del día' : 'Líder del día',
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
-              Text(
-                '${award.reps} reps confirmadas · ${_shortDate(award.day)}',
-                style: _detail,
-              ),
+              Text('${award.label} · ${_shortDate(award.day)}', style: _detail),
             ],
           ),
         ),
