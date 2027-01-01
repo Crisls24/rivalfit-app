@@ -11,7 +11,8 @@ import '../profile_alias.dart';
 enum ProfileEditSection {
   alias('Cambiar alias de Liga'),
   fitnessLevel('Cambiar nivel de actividad'),
-  height('Corregir estatura');
+  height('Corregir estatura'),
+  age('Actualizar edad');
 
   const ProfileEditSection(this.title);
   final String title;
@@ -39,6 +40,9 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   late final _height = TextEditingController(
     text: widget.user.heightCm?.toString(),
   );
+  late final _age = TextEditingController(
+    text: widget.user.ageYears?.toString(),
+  );
   late FitnessLevel _fitnessLevel =
       widget.user.fitnessLevel ?? FitnessLevel.beginner;
   bool _busy = false;
@@ -48,6 +52,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   void dispose() {
     _alias.dispose();
     _height.dispose();
+    _age.dispose();
     super.dispose();
   }
 
@@ -77,6 +82,9 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
             : null,
         heightCm: widget.section == ProfileEditSection.height
             ? BodyLimits.parseHeight(_height.text)
+            : null,
+        ageYears: widget.section == ProfileEditSection.age
+            ? BodyLimits.parseAge(_age.text)
             : null,
       );
       if (!mounted) return;
@@ -153,6 +161,22 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                                   onTap: () =>
                                       setState(() => _fitnessLevel = level),
                                 ),
+                            ] else if (widget.section ==
+                                ProfileEditSection.age) ...[
+                              const Text(
+                                'Tu edad es privada. La usamos para darte consejos de salud adecuados.',
+                              ),
+                              const SizedBox(height: 12),
+                              _field(
+                                _age,
+                                'Edad',
+                                unit: 'años',
+                                keyboard: TextInputType.number,
+                                validator: (value) =>
+                                    BodyLimits.parseAge(value ?? '') == null
+                                    ? BodyLimits.ageError
+                                    : null,
+                              ),
                             ] else ...[
                               const Text(
                                 'Corrige tu estatura si la capturaste mal o agrega tu medida si falta.',
