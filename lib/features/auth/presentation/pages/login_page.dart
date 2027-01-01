@@ -96,14 +96,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Marca: unidad visual RIVALFIT (cuadrado lima + rayo)
+                      // Marca: unidad visual RETALY (cuadrado lima + R)
                       const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           BrandMark(size: 26),
                           SizedBox(width: 9),
                           Text(
-                            'RIVALFIT',
+                            'RETALY',
                             style: TextStyle(
                               color: AppColors.textWhite,
                               fontSize: 15,

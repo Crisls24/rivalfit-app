@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/features/legal/legal_details.dart';
+import 'package:rivalfit/features/legal/presentation/legal_consent.dart';
 
 import '../controllers/auth_controller.dart';
 import '../widgets/auth_divider.dart';
@@ -95,6 +97,7 @@ class _SignUpPageState extends ConsumerState<SignUpPage> {
           email: _emailController.text.trim(),
           password: _passwordController.text,
           displayName: _nameController.text.trim(),
+          legalVersion: ref.read(legalVersionProvider),
         );
   }
 
@@ -140,14 +143,14 @@ class _SignUpPageState extends ConsumerState<SignUpPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Marca: unidad visual RIVALFIT (cuadrado lima + rayo)
+                      // Marca: unidad visual RETALY (cuadrado lima + R)
                       const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           BrandMark(size: 26),
                           SizedBox(width: 9),
                           Text(
-                            'RIVALFIT',
+                            'RETALY',
                             style: TextStyle(
                               color: AppColors.textWhite,
                               fontSize: 15,
@@ -293,47 +296,11 @@ class _SignUpPageState extends ConsumerState<SignUpPage> {
                       const SizedBox(height: 12),
 
                       // Checkbox Términos y Condiciones
-                      Row(
-                        children: [
-                          Theme(
-                            data: Theme.of(context).copyWith(
-                              unselectedWidgetColor: AppColors.textGray,
-                            ),
-                            child: Checkbox(
-                              value: _acceptedTerms,
-                              onChanged: (val) {
-                                setState(() {
-                                  _acceptedTerms = val ?? false;
-                                });
-                              },
-                              activeColor: AppColors.primary,
-                              checkColor: Colors.black,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              side: const BorderSide(
-                                color: AppColors.textGray,
-                                width: 1.5,
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () {
-                                setState(() {
-                                  _acceptedTerms = !_acceptedTerms;
-                                });
-                              },
-                              child: const Text(
-                                'Acepto los Términos y Condiciones',
-                                style: TextStyle(
-                                  color: AppColors.textGray,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                      LegalConsent(
+                        dark: true,
+                        accepted: _acceptedTerms,
+                        onChanged: (value) =>
+                            setState(() => _acceptedTerms = value),
                       ),
                       const SizedBox(height: 12),
 

@@ -12,6 +12,8 @@ import 'package:rivalfit/features/exercise/data/datasources/training_session_fil
 import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
 import 'package:rivalfit/features/home/presentation/widgets/body_figure_sheet.dart';
 import 'package:rivalfit/features/league/presentation/controllers/league_providers.dart';
+import 'package:rivalfit/features/legal/legal_texts.dart';
+import 'package:rivalfit/features/legal/presentation/legal_page.dart';
 import 'package:rivalfit/features/profile/data/weight_file_store.dart';
 import 'package:rivalfit/features/profile/presentation/pages/edit_profile_page.dart';
 import 'package:rivalfit/features/profile/presentation/profile_alias.dart';
@@ -305,6 +307,22 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                     ),
                   ],
                 ),
+              const SizedBox(height: 14),
+              _SettingsGroup(
+                children: [
+                  for (final document in LegalDocument.values)
+                    ListTile(
+                      enabled: !_busy,
+                      leading: Icon(switch (document) {
+                        LegalDocument.terms => Icons.description_outlined,
+                        LegalDocument.privacy => Icons.lock_outline_rounded,
+                      }),
+                      title: Text(document.title),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => openLegalDocument(context, document),
+                    ),
+                ],
+              ),
               const SizedBox(height: 24),
               _SettingsGroup(
                 children: [

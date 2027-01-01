@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,6 +20,8 @@ import 'package:rivalfit/features/home/presentation/pages/home_page.dart';
 import 'package:rivalfit/features/home/presentation/pages/full_body_routine_page.dart';
 import 'package:rivalfit/features/league/presentation/pages/league_join_page.dart';
 import 'package:rivalfit/features/league/presentation/pages/league_ranking_page.dart';
+import 'package:rivalfit/features/legal/legal_details.dart';
+import 'package:rivalfit/features/legal/presentation/accept_terms_page.dart';
 import 'package:rivalfit/features/profile/presentation/pages/complete_profile_page.dart';
 
 /// Enlace profundo inicial (getInitialLink). NULL en arranque normal. En
@@ -72,7 +75,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         oauthPending: ref.read(oauthPendingProvider),
       );
       // ignore: avoid_print
-      print('[diag] router inicial: $route');
+      if (kDebugMode) print('[diag] router inicial: $route');
       return route;
     }(),
     // Ignora el deep link que el SO entrega al arrancar (p. ej. la URI del
@@ -82,7 +85,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     // atienden via app_links en main.dart, no por el engine del router.
     overridePlatformDefaultLocation: true,
     refreshListenable: authRefresh,
-    observers: [_RouteObservingObserver()],
+    observers: [if (kDebugMode) _RouteObservingObserver()],
     errorBuilder: (context, state) => const _RouteErrorPage(),
     redirect: (context, state) {
       final recoveryStep = ref.read(recoveryControllerProvider).step;
@@ -91,11 +94,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         auth,
         state.matchedLocation,
         recoveryStep,
+        legalVersion: ref.read(legalVersionProvider),
+        uri: state.uri,
       );
-      // ignore: avoid_print
-      print(
-        '[redirect] loc=${state.matchedLocation} status=${auth.status} -> ${result ?? "null"}',
-      );
+      if (kDebugMode) {
+        // ignore: avoid_print
+        print(
+          '[redirect] loc=${state.matchedLocation} status=${auth.status} -> ${result ?? "null"}',
+        );
+      }
       return result;
     },
     routes: [
@@ -139,6 +146,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/complete-profile',
         name: 'complete-profile',
         builder: (context, state) => const CompleteProfilePage(),
+      ),
+      GoRoute(
+        path: '/accept-terms',
+        name: 'accept-terms',
+        builder: (context, state) => const AcceptTermsPage(),
       ),
       GoRoute(
         path: '/home',
@@ -205,8 +217,10 @@ final routerProvider = Provider<GoRouter>((ref) {
 String? _resolveRedirect(
   AuthState auth,
   String location,
-  RecoveryStep recoveryStep,
-) {
+  RecoveryStep recoveryStep, {
+  String? legalVersion,
+  Uri? uri,
+}) {
   // 1) Aun cargando el estado inicial: deja pasar para no parpadear. (Con el
   // bootstrap sincrono del AuthController este estado apenas dura un frame.)
   if (auth.status == AuthStatus.loading || auth.status == AuthStatus.initial) {
@@ -240,14 +254,28 @@ String? _resolveRedirect(
   // 3) Con sesion: fuera de onboarding y de las pantallas de auth.
   if (isOnboarding || isAuthPage || isRecover) return '/home';
 
-  // 4) Perfil incompleto: forzar /complete-profile antes de /home.
+  // 4) Sin aceptar la version vigente de los terminos: no se pasa de ahi. La
+  // ruta pedida (una invitacion, un aviso) se guarda para abrirla despues.
+  final isAcceptTerms = location == '/accept-terms';
+  if (legalVersion != null && auth.user?.legalVersion != legalVersion) {
+    if (isAcceptTerms) return null;
+    return Uri(
+      path: '/accept-terms',
+      queryParameters: uri == null || location == '/home' && !uri.hasQuery
+          ? null
+          : {'next': uri.toString()},
+    ).toString();
+  }
+  if (isAcceptTerms) return uri?.queryParameters['next'] ?? '/home';
+
+  // 5) Perfil incompleto: forzar /complete-profile antes de /home.
   final profileComplete = auth.user?.isProfileComplete ?? false;
   if (!profileComplete) {
     if (!isProfile(location)) return '/complete-profile';
     return null;
   }
 
-  // 5) Perfil completo: /complete-profile ya no tiene sentido.
+  // 6) Perfil completo: /complete-profile ya no tiene sentido.
   if (isProfile(location)) return '/home';
 
   return null;

@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
 
+/// Off until Meta makes the app live: until then only its testers can sign in
+/// with Facebook. Set it to true to bring the button back.
+const facebookSignInEnabled = false;
+
 class SocialLoginCards extends StatelessWidget {
   final VoidCallback? onGoogleTap;
   final VoidCallback? onAppleTap;
@@ -31,11 +35,13 @@ class SocialLoginCards extends StatelessWidget {
             onTap: onAppleTap,
           ),
         ],
-        const SizedBox(width: 16),
-        _SocialCard(
-          icon: const _FacebookIcon(),
-          onTap: onFacebookTap,
-        ),
+        if (facebookSignInEnabled) ...[
+          const SizedBox(width: 16),
+          _SocialCard(
+            icon: const _FacebookIcon(),
+            onTap: onFacebookTap,
+          ),
+        ],
       ],
     );
   }
