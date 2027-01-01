@@ -176,6 +176,32 @@ class TrainingSessionSupabaseRemote implements TrainingSessionRemote {
     }
   }
 
+  /// Points the set gave in the league, 0 when it counts for none.
+  Future<int> leaguePoints({
+    required String ownerId,
+    required String sessionId,
+  }) async {
+    try {
+      final points = await client
+          .rpc<num>('my_session_points_v1', params: {'p_id': sessionId})
+          .timeout(const Duration(seconds: 12));
+      return points.toInt();
+    } on PostgrestException catch (error) {
+      // Servers without the function give 1 point per rep.
+      if (error.code != 'PGRST202') rethrow;
+    }
+    // A crunch or plank set is not in this table: it gave no points.
+    final row = await client
+        .from('sessions')
+        .select('league_id, verified_reps')
+        .eq('id', sessionId)
+        .eq('user_id', ownerId)
+        .maybeSingle()
+        .timeout(const Duration(seconds: 12));
+    if (row == null || row['league_id'] == null) return 0;
+    return (row['verified_reps'] as num).toInt();
+  }
+
   /// The server's clock, or null if its answer does not say. Results keep the
   /// phone's times: this only decides when they can be sent.
   Future<DateTime?> _serverTime() async {

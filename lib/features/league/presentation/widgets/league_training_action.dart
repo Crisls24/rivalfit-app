@@ -23,17 +23,21 @@ class LeagueTrainingAction extends ConsumerWidget {
   Future<void> _train(
     BuildContext context,
     WidgetRef ref,
-    TrainingMovement movement,
-  ) async {
-    final source = movement.countsForLeague ? '?from=league' : '';
+    TrainingMovement movement, {
+    required bool scores,
+  }) async {
+    final source = scores ? '?from=league' : '';
     await context.push('/exercise/${movement.id}$source');
-    if (movement.countsForLeague && context.mounted) {
+    if (scores && context.mounted) {
       await ref.read(leagueControllerProvider.notifier).loadRanking();
     }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final perExercise = ref.watch(exercisePointsActiveProvider).valueOrNull;
+    bool scores(TrainingMovement move) =>
+        perExercise == true || move.countsForLeague;
     final ownIndex = members.indexWhere(
       (member) => member.userId == currentUserId,
     );
@@ -52,12 +56,13 @@ class LeagueTrainingAction extends ConsumerWidget {
       if (before == null || after == null) return;
       final waiting = {
         for (final session in before)
-          if (session.state == SavedSessionState.pending)
+          if (session.state == SavedSessionState.pending ||
+              (session.state == SavedSessionState.personal && !session.synced))
             session.result.sessionId,
       };
       if (after.any(
         (session) =>
-            session.state == SavedSessionState.confirmed &&
+            (session.state == SavedSessionState.confirmed || session.synced) &&
             waiting.contains(session.result.sessionId),
       )) {
         ref.read(leagueControllerProvider.notifier).loadRanking();
@@ -98,11 +103,19 @@ class LeagueTrainingAction extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    'Cada repetición verificada vale 1 punto cuando se '
-                    'confirma tu sesión con cámara en la liga.',
-                    style: TextStyle(color: AppColors.grayMain),
-                  ),
+                  Text(switch (perExercise) {
+                    true =>
+                      'Los ejercicios más completos dan más puntos. Se '
+                          'acreditan cuando se confirma tu sesión con cámara '
+                          'en la liga. Abdominales y plancha suman hasta 100 '
+                          'puntos al día entre los dos.',
+                    false =>
+                      'Cada repetición verificada vale 1 punto cuando se '
+                          'confirma tu sesión con cámara en la liga.',
+                    null =>
+                      'Tus puntos se acreditan cuando se confirma tu sesión '
+                          'con cámara en la liga.',
+                  }, style: const TextStyle(color: AppColors.grayMain)),
                   const SizedBox(height: 14),
                   if (own != null)
                     Container(
@@ -144,42 +157,45 @@ class LeagueTrainingAction extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  for (final move in TrainingMovement.values.where(
-                    (move) => move.countsForLeague,
-                  ))
+                  for (final move in TrainingMovement.values.where(scores))
                     _LeagueExerciseTile(
                       movement: move,
+                      competitive: true,
+                      showPoints: perExercise == true,
                       onTap: () => Navigator.pop(sheet, move),
                     ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Entrenamiento personal',
-                    style: TextStyle(
-                      color: AppColors.carbon,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
+                  if (perExercise != true) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Entrenamiento personal',
+                      style: TextStyle(
+                        color: AppColors.carbon,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Estos ejercicios cuentan para tu actividad personal.',
-                    style: TextStyle(color: AppColors.grayMain),
-                  ),
-                  const SizedBox(height: 8),
-                  for (final move in TrainingMovement.values.where(
-                    (move) => !move.countsForLeague,
-                  ))
-                    _LeagueExerciseTile(
-                      movement: move,
-                      onTap: () => Navigator.pop(sheet, move),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Estos ejercicios cuentan para tu actividad personal.',
+                      style: TextStyle(color: AppColors.grayMain),
                     ),
+                    const SizedBox(height: 8),
+                    for (final move in TrainingMovement.values.where(
+                      (move) => !scores(move),
+                    ))
+                      _LeagueExerciseTile(
+                        movement: move,
+                        competitive: false,
+                        onTap: () => Navigator.pop(sheet, move),
+                      ),
+                  ],
                 ],
               ),
             ),
           ),
         );
         if (movement != null && context.mounted) {
-          await _train(context, ref, movement);
+          await _train(context, ref, movement, scores: scores(movement));
         }
       },
       child: const Text(
@@ -191,9 +207,16 @@ class LeagueTrainingAction extends ConsumerWidget {
 }
 
 class _LeagueExerciseTile extends StatelessWidget {
-  const _LeagueExerciseTile({required this.movement, required this.onTap});
+  const _LeagueExerciseTile({
+    required this.movement,
+    required this.competitive,
+    required this.onTap,
+    this.showPoints = false,
+  });
 
   final TrainingMovement movement;
+  final bool competitive;
+  final bool showPoints;
   final VoidCallback onTap;
 
   @override
@@ -204,7 +227,6 @@ class _LeagueExerciseTile extends StatelessWidget {
       TrainingMovement.crunch => 'Abdomen',
       TrainingMovement.plank => 'Abdomen y estabilidad',
     };
-    final competitive = movement.countsForLeague;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
@@ -234,7 +256,9 @@ class _LeagueExerciseTile extends StatelessWidget {
               fontWeight: FontWeight.w800,
             ),
           ),
-          subtitle: Text(group),
+          subtitle: Text(
+            showPoints ? '$group · ${movement.pointsLabel}' : group,
+          ),
           trailing: const Icon(
             Icons.chevron_right_rounded,
             color: AppColors.carbon,

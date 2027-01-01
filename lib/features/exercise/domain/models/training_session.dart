@@ -15,7 +15,17 @@ enum TrainingMovement {
   final String id;
   final String rulesVersion;
   final String label;
+
+  /// Sent as a league set. Crunches and planks travel on their own and only
+  /// give points once the server uses the values in [pointsLabel].
   bool get countsForLeague => this == squat || this == pushUp;
+
+  /// Same values as infra/sql/exercise_points_v1.sql.
+  String get pointsLabel => switch (this) {
+    squat || pushUp => '2 puntos por repetición',
+    crunch => '1 punto por repetición',
+    plank => '1 punto cada 3 segundos',
+  };
 
   static TrainingMovement? forId(String id) =>
       values.where((movement) => movement.id == id).firstOrNull;
@@ -100,7 +110,7 @@ class TrainingSessionResult {
         TrainingSource.simulation => false,
       };
 
-  /// Crunches and planks: kept in the account, never scored in a league.
+  /// Crunches and planks: kept in the account. The server decides their points.
   bool get eligibleForPersonalSync =>
       source == TrainingSource.camera && eligibleForLocalHistory;
 

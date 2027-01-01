@@ -968,7 +968,9 @@ class _TrainingSessionPageState extends ConsumerState<TrainingSessionPage>
                               : 'Cámara apagada',
                           style: const TextStyle(color: AppColors.carbon),
                         ),
-                      if (record?.state == SavedSessionState.confirmed)
+                      if (record?.state == SavedSessionState.confirmed ||
+                          (record?.state == SavedSessionState.personal &&
+                              record!.synced))
                         _LeaguePoints(sessionId: record!.result.sessionId),
                       if (!saving &&
                           error == null &&

@@ -20,17 +20,25 @@ final trainingLeaguePointsProvider = FutureProvider.autoDispose
         authControllerProvider.select((state) => state.user?.id),
       );
       if (owner == null) throw StateError('No session account');
-      final row = await Supabase.instance.client
-          .from('sessions')
-          .select('league_id, verified_reps')
-          .eq('id', sessionId)
-          .eq('user_id', owner)
-          .single()
-          .timeout(const Duration(seconds: 12));
-      return row['league_id'] == null
-          ? 0
-          : (row['verified_reps'] as num).toInt();
+      return TrainingSessionSupabaseRemote(Supabase.instance.client)
+          .leaguePoints(ownerId: owner, sessionId: sessionId);
     });
+
+/// Whether the server already gives points per exercise. While it is unknown
+/// the app must not state any value.
+final exercisePointsActiveProvider = FutureProvider.autoDispose<bool>((
+  ref,
+) async {
+  if (leagueDemoMode) return false;
+  try {
+    return await Supabase.instance.client
+        .rpc<bool>('exercise_points_active_v1')
+        .timeout(const Duration(seconds: 12));
+  } on PostgrestException catch (error) {
+    if (error.code != 'PGRST202') rethrow;
+    return false;
+  }
+});
 
 final trainingSessionRepositoryProvider =
     FutureProvider.autoDispose<TrainingSessionRepository?>((ref) async {

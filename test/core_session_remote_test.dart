@@ -16,6 +16,7 @@ void main() {
   final calls = <String, Map<String, dynamic>>{};
   late DateTime? serverNow;
   var refuse = false;
+  var hasPoints = true;
 
   String part(Object value) =>
       base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
@@ -24,6 +25,7 @@ void main() {
     calls.clear();
     serverNow = DateTime.utc(2026, 12, 31);
     refuse = false;
+    hasPoints = true;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       final body = await utf8.decoder.bind(request).join();
@@ -40,11 +42,23 @@ void main() {
         await request.response.close();
         return;
       }
+      if (name == 'my_session_points_v1' && !hasPoints) {
+        request.response
+          ..statusCode = HttpStatus.notFound
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({'code': 'PGRST202', 'message': 'not found'}));
+        await request.response.close();
+        return;
+      }
       request.response
         ..headers.contentType = ContentType.json
         ..write(
           jsonEncode(switch (name) {
             'submit_core_session_v1' => {'session_id': id, 'status': 'stored'},
+            'my_session_points_v1' => 24,
+            'sessions' when !hasPoints => [
+              {'league_id': 'liga', 'verified_reps': 12},
+            ],
             'my_core_sessions_v1' => [
               {
                 'id': '10000000-0000-4000-8000-000000000001',
@@ -114,6 +128,15 @@ void main() {
       'p_reps': 0,
       'p_hold_us': 45000001,
     });
+  });
+
+  test('points come from the server, or one per rep on older ones', () async {
+    final remote = TrainingSessionSupabaseRemote(client);
+    Future<int> points() =>
+        remote.leaguePoints(ownerId: owner, sessionId: 'serie');
+    expect(await points(), 24);
+    hasPoints = false;
+    expect(await points(), 12);
   });
 
   SavedTrainingSession squats(DateTime end) => SavedTrainingSession(
