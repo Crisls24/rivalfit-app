@@ -1,7 +1,7 @@
 name: rivalfit
-description: "RivalFit - App de ejercicio competitivo social con verificacion IA anti-trampas"
+description: "Retaly - App de ejercicio competitivo social con verificacion IA anti-trampas"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: ^3.13.1

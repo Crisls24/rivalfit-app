@@ -1,8 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// The release key lives outside the repository. Losing it means that nobody can
+// update the app without uninstalling it first.
+val releaseKeyFile = rootProject.file("key.properties")
+val releaseKey = Properties().apply {
+    if (releaseKeyFile.isFile) releaseKeyFile.inputStream().use { load(it) }
+}
+val releaseKeyMissing = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+    .any { releaseKey.getProperty(it).isNullOrBlank() } ||
+    !file(releaseKey.getProperty("storeFile")).isFile
 
 android {
     namespace = "com.rivalfit.rivalfit"
@@ -29,11 +41,37 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            if (!releaseKeyMissing) {
+                storeFile = file(releaseKey.getProperty("storeFile"))
+                storePassword = releaseKey.getProperty("storePassword")
+                keyAlias = releaseKey.getProperty("keyAlias")
+                keyPassword = releaseKey.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+    // With the same key, `flutter run` updates the installed app. With another
+    // one it would uninstall it, along with the sets not uploaded yet.
+    if (!releaseKeyMissing) {
+        buildTypes.configureEach { signingConfig = signingConfigs.getByName("release") }
+    }
+}
+
+// Never fall back to the debug key: phones would reject the next update.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        if (releaseKeyMissing) {
+            throw GradleException(
+                "Falta la clave de firma de Retaly. Copia key.properties a android/ y " +
+                    "revisa que storeFile apunte a retaly-release.jks.",
+            )
         }
     }
 }

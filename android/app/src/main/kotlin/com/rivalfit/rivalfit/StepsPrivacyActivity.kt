@@ -10,9 +10,10 @@ class StepsPrivacyActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Privacidad de tus pasos")
             .setMessage(
-                "RivalFit lee el total de pasos de hoy de Health Connect para mostrarlo " +
-                    "en Entrenar. El total se consulta en tu teléfono y no se envía a un servidor " +
-                    "ni se usa para el ranking. Puedes retirar el permiso en Health Connect.",
+                "Retaly lee de Health Connect tus pasos de hoy y de días anteriores para " +
+                    "mostrarlos en Entrenar y en Perfil. Se consultan en tu teléfono, no se envían " +
+                    "a nuestro servidor ni cuentan para el ranking. Puedes retirar el permiso en " +
+                    "Health Connect.",
             )
             .setPositiveButton("Cerrar") { _, _ -> finish() }
             .setOnCancelListener { finish() }
