@@ -50,15 +50,16 @@ void main() {
   late String owner;
 
   void online() {
-    when(leagues.getMyLeague)
-        .thenAnswer((_) async => (league: _league, error: null));
+    when(leagues.getMyLeagues)
+        .thenAnswer((_) async => (leagues: [_league], error: null));
     when(() => leagues.getRanking(any()))
         .thenAnswer((_) async => (items: [_friend], error: null));
   }
 
   void offline() {
-    when(leagues.getMyLeague)
-        .thenAnswer((_) async => (league: null, error: const NetworkFailure()));
+    when(leagues.getMyLeagues).thenAnswer(
+      (_) async => (leagues: <League>[], error: const NetworkFailure()),
+    );
     when(() => leagues.getRanking(any())).thenAnswer(
       (_) async => (items: <LeagueMember>[], error: const NetworkFailure()),
     );
@@ -119,8 +120,8 @@ void main() {
 
   test('the saved league shows while the server has not answered', () async {
     await open().load();
-    final answer = Completer<({League? league, Failure? error})>();
-    when(leagues.getMyLeague).thenAnswer((_) => answer.future);
+    final answer = Completer<({List<League> leagues, Failure? error})>();
+    when(leagues.getMyLeagues).thenAnswer((_) => answer.future);
     final reopened = open();
     final loading = reopened.load();
     await store.load(owner);
@@ -128,7 +129,7 @@ void main() {
     expect(reopened.state.league?.id, 'liga');
     expect(reopened.state.refreshError, isNull);
     // Removed from the league meanwhile: the saved copy goes too.
-    answer.complete((league: null, error: null));
+    answer.complete((leagues: <League>[], error: null));
     await loading;
     expect(reopened.state.league, isNull);
     expect(await store.load(owner), isNull);
@@ -154,7 +155,7 @@ void main() {
     final controller = open();
     await controller.load();
     offline();
-    expect(await controller.leave(), isNull);
+    expect(await controller.leave('liga'), isNull);
     expect(controller.state.league, isNull);
     final reopened = open();
     await reopened.load();
@@ -167,7 +168,7 @@ void main() {
     final controller = open();
     await controller.load();
     offline();
-    expect(await controller.leave(), isNotNull);
+    expect(await controller.leave('liga'), isNotNull);
     await controller.load();
     expect(controller.state.status, LeagueStatus.loaded);
     expect(controller.state.league?.id, 'liga');

@@ -20,8 +20,8 @@ void main() {
       final body = await utf8.decoder.bind(request).join();
       final name = request.uri.pathSegments.last;
       calls.add(name);
-      final joining = name == 'join_league_by_code_v1';
-      if (name.endsWith('by_code_v1')) {
+      final joining = name == 'join_league_by_code_v2';
+      if (name.contains('by_code_v')) {
         expect(jsonDecode(body), {'p_code': 'ABC123'});
       }
       request.response
@@ -29,7 +29,7 @@ void main() {
         ..headers.contentType = ContentType.json
         ..write(
           jsonEncode(switch (name) {
-            'join_league_by_code_v1' => answer,
+            'join_league_by_code_v2' => answer,
             'find_league_by_code_v1' => [if (exists) _league],
             _ => 2,
           }),
@@ -54,7 +54,7 @@ void main() {
     expect(calls, [
       'find_league_by_code_v1',
       'league_member_count',
-      'join_league_by_code_v1',
+      'join_league_by_code_v2',
     ]);
   });
 
@@ -81,6 +81,13 @@ void main() {
         'message': 'duplicate key value',
       }, status: HttpStatus.conflict);
       expect(repeated?.message, 'Ya eres parte de esta liga.');
+
+      const limit = 'Ya estás en 3 ligas, que es el máximo. Sal de una.';
+      final (_, tooMany, _) = await join({
+        'code': 'RF003',
+        'message': limit,
+      }, status: HttpStatus.badRequest);
+      expect(tooMany?.message, limit);
     },
   );
 }

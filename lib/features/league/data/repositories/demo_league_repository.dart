@@ -132,8 +132,8 @@ class DemoLeagueRepository implements LeagueRepository {
   }
 
   @override
-  Future<({League? league, Failure? error})> getMyLeague() async =>
-      (league: _joined ? _league : null, error: null);
+  Future<({List<League> leagues, Failure? error})> getMyLeagues() async =>
+      (leagues: [if (_joined) _league], error: null);
 
   @override
   Future<({League? league, Failure? error})> findByCode(String code) async => (

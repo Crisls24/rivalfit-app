@@ -3,6 +3,10 @@ import 'dart:typed_data';
 import 'package:rivalfit/features/auth/domain/entities/user.dart'
     show BodyFigure;
 
+/// How many leagues a person can be in. The server decides (max_leagues_v1);
+/// this only avoids offering what it would refuse.
+const maxLeagues = 3;
+
 /// Liga de hasta [maxMembers] usuarios. La capacidad la valida el trigger
 /// `trg_league_capacity` en el backend (PRD RF-7).
 class League {
@@ -20,6 +24,10 @@ class League {
   final DateTime createdAt;
   final bool isDemo;
 
+  /// The user's own points and place this week. Null when not known.
+  final int? myPoints;
+  final int? myPosition;
+
   const League({
     required this.id,
     required this.name,
@@ -34,6 +42,8 @@ class League {
     this.socialBet,
     this.memberCount = 0,
     this.isDemo = false,
+    this.myPoints,
+    this.myPosition,
   });
 
   League withChallenge(String? challenge) => League(
@@ -50,6 +60,8 @@ class League {
     socialBet: challenge,
     memberCount: memberCount,
     isDemo: isDemo,
+    myPoints: myPoints,
+    myPosition: myPosition,
   );
 
   League withLocalPhoto(Uint8List bytes) => League(
@@ -66,6 +78,8 @@ class League {
     socialBet: socialBet,
     memberCount: memberCount,
     isDemo: isDemo,
+    myPoints: myPoints,
+    myPosition: myPosition,
   );
 }
 

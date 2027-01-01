@@ -4,8 +4,8 @@ import 'package:rivalfit/core/error/failures.dart';
 import 'package:rivalfit/features/league/domain/models/league.dart';
 
 abstract class LeagueRepository {
-  /// Liga del usuario autenticado (null si no pertenece a ninguna).
-  Future<({League? league, Failure? error})> getMyLeague();
+  /// Ligas del usuario autenticado, de la mas antigua a la mas nueva.
+  Future<({List<League> leagues, Failure? error})> getMyLeagues();
 
   /// Busca una liga por su codigo de invitacion.
   Future<({League? league, Failure? error})> findByCode(String code);
@@ -36,6 +36,6 @@ abstract class LeagueRepository {
   /// Une al usuario autenticado por codigo de invitacion.
   Future<({League? league, Failure? error})> join(String code);
 
-  /// Saca al usuario autenticado de su liga.
+  /// Saca al usuario autenticado de una liga.
   Future<Failure?> leave(String leagueId);
 }

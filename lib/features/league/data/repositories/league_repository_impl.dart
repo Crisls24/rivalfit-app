@@ -14,13 +14,23 @@ class LeagueRepositoryImpl implements LeagueRepository {
   LeagueRepositoryImpl({required this.dataSource});
 
   @override
-  Future<({League? league, Failure? error})> getMyLeague() async {
+  Future<({List<League> leagues, Failure? error})> getMyLeagues() async {
     try {
-      final raw = await dataSource.getMyLeague();
-      if (raw == null) return (league: null, error: null);
-      return (league: _leagueFromMap(raw), error: null);
+      final rows = await dataSource.getMyLeagues();
+      return (
+        leagues: [
+          for (final row in rows)
+            _leagueFromMap(
+              row['league'] as Map<String, dynamic>,
+              memberCount: (row['member_count'] as num?)?.toInt(),
+              myPoints: (row['weekly_points'] as num?)?.toInt(),
+              myPosition: (row['position'] as num?)?.toInt(),
+            ),
+        ],
+        error: null,
+      );
     } catch (e) {
-      return (league: null, error: _friendly(e));
+      return (leagues: const <League>[], error: _friendly(e));
     }
   }
 
@@ -185,7 +195,12 @@ class LeagueRepositoryImpl implements LeagueRepository {
   }
 }
 
-League _leagueFromMap(Map<String, dynamic> row, {int? memberCount}) {
+League _leagueFromMap(
+  Map<String, dynamic> row, {
+  int? memberCount,
+  int? myPoints,
+  int? myPosition,
+}) {
   return League(
     id: row['id'] as String,
     name: row['name'] as String,
@@ -198,6 +213,8 @@ League _leagueFromMap(Map<String, dynamic> row, {int? memberCount}) {
     maxMembers: (row['max_members'] as num).toInt(),
     createdAt: DateTime.parse(row['created_at'] as String),
     memberCount: memberCount ?? 0,
+    myPoints: myPoints,
+    myPosition: myPosition,
   );
 }
 

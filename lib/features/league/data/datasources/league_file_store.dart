@@ -12,8 +12,11 @@ typedef SavedLeague = ({
   DateTime savedAt,
 });
 
-/// The last league each account saw, so it also opens offline. It is only a
-/// copy of the server's: any problem with the file counts as having none.
+/// The leagues an account saw and the one it had open, which is the first.
+typedef SavedLeagues = List<SavedLeague>;
+
+/// The leagues each account saw, so they also open offline. It is only a copy
+/// of the server's: any problem with the file counts as having none.
 class LeagueFileStore {
   LeagueFileStore({required this.root});
 
@@ -40,32 +43,41 @@ class LeagueFileStore {
     return operation;
   }
 
-  Future<SavedLeague?> load(String ownerId) => _run(() async {
+  Future<SavedLeagues?> load(String ownerId) => _run(() async {
     final file = await _file(ownerId);
     if (!await file.exists()) return null;
     final json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-    if (json['version'] != 1 || json['owner_id'] != ownerId) return null;
-    return (
-      league: _league(json['league'] as Map<String, dynamic>),
-      ranking: [
-        for (final member in json['ranking'] as List)
-          _member(member as Map<String, dynamic>),
+    if (json['owner_id'] != ownerId) return null;
+    final saved = switch (json['version']) {
+      // Written by versions of the app that knew a single league.
+      1 => [_saved(json)],
+      2 => [
+        for (final league in json['leagues'] as List)
+          _saved(league as Map<String, dynamic>),
       ],
-      savedAt: DateTime.parse(json['saved_at'] as String).toLocal(),
-    );
+      _ => null,
+    };
+    return saved == null || saved.isEmpty ? null : saved;
   });
 
-  Future<void> save(String ownerId, SavedLeague saved) => _run(() async {
+  Future<void> save(String ownerId, SavedLeagues saved) => _run(() async {
     final file = await _file(ownerId);
     await file.parent.create(recursive: true);
     final temporary = File('${file.path}.tmp');
     await temporary.writeAsString(
       jsonEncode({
-        'version': 1,
+        'version': 2,
         'owner_id': ownerId,
-        'saved_at': saved.savedAt.toUtc().toIso8601String(),
-        'league': _leagueJson(saved.league),
-        'ranking': [for (final member in saved.ranking) _memberJson(member)],
+        'leagues': [
+          for (final item in saved)
+            {
+              'saved_at': item.savedAt.toUtc().toIso8601String(),
+              'league': _leagueJson(item.league),
+              'ranking': [
+                for (final member in item.ranking) _memberJson(member),
+              ],
+            },
+        ],
       }),
       flush: true,
     );
@@ -80,6 +92,15 @@ class LeagueFileStore {
   });
 }
 
+SavedLeague _saved(Map<String, dynamic> json) => (
+  league: _league(json['league'] as Map<String, dynamic>),
+  ranking: [
+    for (final member in json['ranking'] as List)
+      _member(member as Map<String, dynamic>),
+  ],
+  savedAt: DateTime.parse(json['saved_at'] as String).toLocal(),
+);
+
 Map<String, dynamic> _leagueJson(League league) => {
   'id': league.id,
   'name': league.name,
@@ -91,6 +112,8 @@ Map<String, dynamic> _leagueJson(League league) => {
   'owner_id': league.ownerId,
   'max_members': league.maxMembers,
   'member_count': league.memberCount,
+  'my_points': league.myPoints,
+  'my_position': league.myPosition,
   'created_at': league.createdAt.toIso8601String(),
 };
 
@@ -105,6 +128,8 @@ League _league(Map<String, dynamic> json) => League(
   ownerId: json['owner_id'] as String,
   maxMembers: json['max_members'] as int,
   memberCount: json['member_count'] as int,
+  myPoints: json['my_points'] as int?,
+  myPosition: json['my_position'] as int?,
   createdAt: DateTime.parse(json['created_at'] as String),
 );
 

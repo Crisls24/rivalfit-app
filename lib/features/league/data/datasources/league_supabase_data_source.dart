@@ -1,10 +1,9 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Acceso a las tablas de ligas y al bucket 'avatars' de Supabase (PRD RF-7).
-/// Todo funciona bajo la RLS del backend: los miembros solo ven su propia liga,
-/// y las demas solo se encuentran con su codigo de invitacion. Las fotos de
+/// Todo funciona bajo la RLS del backend: los miembros solo ven sus propias
+/// ligas, y las demas solo se encuentran con su codigo de invitacion. Las fotos de
 /// liga se suben al mismo bucket de avatares (ya configurado) bajo
 /// `public/<uid>/league_*`, reutilizando su policy de insert autenticado.
 class LeagueSupabaseDataSource {
@@ -17,22 +16,31 @@ class LeagueSupabaseDataSource {
   LeagueSupabaseDataSource({SupabaseClient? client})
     : _client = client ?? Supabase.instance.client;
 
-  String? get _userId => _client.auth.currentUser?.id;
+  @visibleForTesting
+  String? get userId => _client.auth.currentUser?.id;
 
-  /// Devuelve la liga del usuario autenticado, o null si no pertenece a ninguna.
-  Future<Map<String, dynamic>?> getMyLeague() async {
-    final uid = _userId;
+  /// Ligas del usuario autenticado, de la mas antigua a la mas nueva. Cada fila
+  /// trae `league` y, si el servidor ya los da, `member_count`,
+  /// `weekly_points` y `position`.
+  Future<List<Map<String, dynamic>>> getMyLeagues() async {
+    final uid = userId;
     if (uid == null) {
       throw const AuthException('No autenticado');
     }
-    final row = await _client
+    try {
+      final rows = await _client
+          .rpc<List<dynamic>>('my_leagues_v1')
+          .timeout(_requestTimeout);
+      return List<Map<String, dynamic>>.from(rows);
+    } on PostgrestException catch (error) {
+      if (error.code != 'PGRST202') rethrow;
+    }
+    return _client
         .from('league_members')
-        .select('league_id, leagues(*)')
+        .select('league:leagues(*)')
         .eq('user_id', uid)
-        .maybeSingle()
+        .order('joined_at', ascending: true)
         .timeout(_requestTimeout);
-    if (row == null) return null;
-    return row['leagues'] as Map<String, dynamic>;
   }
 
   /// Busca una liga por su codigo de invitacion (6 caracteres, case-insensitive).
@@ -92,25 +100,21 @@ class LeagueSupabaseDataSource {
   }
 
   /// Crea una liga. El codigo de invitacion y el owner los resuelve el backend
-  /// (triggers set_league_code / add_owner_as_member). La foto de grupo se
+  /// (triggers set_league_code / add_owner_as_member), igual que el maximo de
+  /// ligas por persona. La foto de grupo se
   /// sube despues via [uploadLeaguePhoto] (necesita el id de la liga).
   Future<Map<String, dynamic>> createLeague(
     String name, {
     String emoji = '🏆',
     String? socialBet,
   }) async {
-    final row = await _client
-        .from('leagues')
-        .insert({
-          'name': name,
-          'emoji': emoji,
-          'icon_text': 'podium',
-          'social_bet': socialBet,
-        })
-        .select()
-        .single()
+    final rows = await _client
+        .rpc<List<dynamic>>(
+          'create_league_v1',
+          params: {'p_name': name, 'p_emoji': emoji, 'p_social_bet': socialBet},
+        )
         .timeout(_requestTimeout);
-    return row;
+    return rows.single as Map<String, dynamic>;
   }
 
   /// Sube la foto de grupo al bucket 'avatars' (ruta propia: `public/<uid>/`
@@ -121,7 +125,7 @@ class LeagueSupabaseDataSource {
     required Uint8List bytes,
     required String fileName,
   }) async {
-    final uid = _userId;
+    final uid = userId;
     if (uid == null) {
       throw const AuthException('No autenticado');
     }
@@ -152,7 +156,7 @@ class LeagueSupabaseDataSource {
   }
 
   Future<void> updateChallenge(String leagueId, String? challenge) async {
-    final uid = _userId;
+    final uid = userId;
     if (uid == null) throw const AuthException('No autenticado');
     final updated = await _client
         .from('leagues')
@@ -169,10 +173,12 @@ class LeagueSupabaseDataSource {
 
   /// Une al usuario autenticado a la liga por su codigo. Devuelve false si el
   /// codigo ya no existe. La capacidad la valida `trg_league_capacity` (igual
-  /// si ya es miembro: unique league_id+user_id).
+  /// si ya es miembro: unique league_id+user_id) y el maximo de ligas por
+  /// persona `trg_members_user_limit`. La v1 es de las versiones anteriores de
+  /// la app y solo admite una liga.
   Future<bool> join(String code) async {
     final rows = await _client
-        .rpc<List<dynamic>>('join_league_by_code_v1', params: {'p_code': code})
+        .rpc<List<dynamic>>('join_league_by_code_v2', params: {'p_code': code})
         .timeout(_requestTimeout);
     return rows.isNotEmpty;
   }
@@ -180,7 +186,7 @@ class LeagueSupabaseDataSource {
   /// Saca al usuario autenticado de la liga (tambien envia la confirmacion para
   /// que PostgREST aplique la policy de delete de la fila propia).
   Future<void> leave(String leagueId) async {
-    final uid = _userId;
+    final uid = userId;
     if (uid == null) {
       throw const AuthException('No autenticado');
     }
