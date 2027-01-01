@@ -77,6 +77,7 @@ opencode.json
 PROGRESS.md
 PRD.tex
 PRD.pdf
+/docs/interno/
 
 # Design files (carpeta de diseno; los PNG de la app SI se versionan)
 design/
