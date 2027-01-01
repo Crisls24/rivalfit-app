@@ -12,6 +12,7 @@ import 'package:rivalfit/features/profile/presentation/profile_welcome.dart';
 import '../widgets/daily_steps_card.dart';
 import '../widgets/exercise_pose_icon.dart';
 import '../widgets/recommended_routine_card.dart';
+import '../widgets/streak_card.dart';
 import '../widgets/weekly_progress_card.dart';
 
 class TrainingView extends ConsumerWidget {
@@ -112,6 +113,8 @@ class TrainingView extends ConsumerWidget {
                       ),
                     ),
                   const SavedTrainingSessionsCard(),
+                  const StreakCard(),
+                  const SizedBox(height: 12),
                   RecommendedRoutineCard(
                     onExerciseSelected: welcome
                         ? () =>
