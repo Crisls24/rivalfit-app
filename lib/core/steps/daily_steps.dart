@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 const _channel = MethodChannel('rivalfit/daily_steps');
 
+/// Same goal in Entrenar and Perfil.
+const dailyStepsGoal = 6000;
+
 typedef TodaySteps = ({DateTime day, int steps});
 
 /// Today's total as Entrenar shows it, live estimate included. Null until it

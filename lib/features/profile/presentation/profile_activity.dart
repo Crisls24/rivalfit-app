@@ -21,13 +21,26 @@ final profileStepsProvider = FutureProvider.autoDispose
       );
     });
 
+/// Daily exercise goal shown in Perfil, close to the 150 minutes a week that
+/// the WHO recommends.
+const dailyExerciseGoal = Duration(minutes: 20);
+
 typedef ActivityDay = ({double training, double walking});
 typedef ProfileActivity = ({
   int reps,
   Duration duration,
   List<ActivityDay?> days,
+
+  /// Per day of the period, with or without a weight. Steps are null when
+  /// unknown and both are null on days to come.
+  List<int?> steps,
+  List<Duration?> exercise,
   int? average,
   int? calories,
+
+  /// The two parts of [calories]. They always add up to it.
+  int? exerciseCalories,
+  int? walkingCalories,
 });
 
 DateTime? firstProfileRecord(
@@ -54,6 +67,19 @@ DateTime? firstProfileRecord(
     include(DateTime.tryParse(date));
   }
   return first;
+}
+
+/// Different days with a workout among the last seven, today included.
+int trainedDaysLately(Iterable<SavedTrainingSession> sessions, DateTime now) {
+  final first = DateTime(now.year, now.month, now.day - 6);
+  final end = DateTime(now.year, now.month, now.day + 1);
+  return {
+    for (final session in sessions)
+      if (session.countsAsWorkout)
+        if (session.result.endedAtUtc.toLocal() case final ended
+            when !ended.isBefore(first) && ended.isBefore(end))
+          DateTime(ended.year, ended.month, ended.day),
+  }.length;
 }
 
 ProfileActivity summarizeProfileActivity(
@@ -117,11 +143,25 @@ ProfileActivity summarizeProfileActivity(
     0.0,
     (sum, day) => sum + day.training + day.walking,
   );
+  final total = observed.isEmpty ? null : calories.round();
+  final exerciseCalories = total == null
+      ? null
+      : observed.fold(0.0, (sum, day) => sum + day.training).round();
   return (
     reps: reps,
     duration: duration,
     days: days,
+    steps: [
+      for (final date in dates)
+        date.isAfter(today) ? null : steps[stepsDayKey(date)],
+    ],
+    exercise: [
+      for (final (index, date) in dates.indexed)
+        date.isAfter(today) ? null : timeByDay[index],
+    ],
     average: observed.isEmpty ? null : (calories / observed.length).round(),
-    calories: observed.isEmpty ? null : calories.round(),
+    calories: total,
+    exerciseCalories: exerciseCalories,
+    walkingCalories: total == null ? null : total - exerciseCalories!,
   );
 }

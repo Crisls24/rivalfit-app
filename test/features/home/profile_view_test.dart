@@ -9,6 +9,8 @@ import 'package:rivalfit/core/steps/daily_steps.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
 import 'package:rivalfit/features/auth/domain/repositories/auth_repository.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
+import 'package:rivalfit/features/exercise/domain/models/saved_training_session.dart';
+import 'package:rivalfit/features/exercise/domain/models/training_session.dart';
 import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
 import 'package:rivalfit/features/home/presentation/pages/home_page.dart';
 import 'package:rivalfit/features/home/presentation/tabs/profile_view.dart';
@@ -21,7 +23,158 @@ class _AuthRepository extends Mock implements AuthRepository {}
 
 class _LeagueRepository extends Mock implements LeagueRepository {}
 
+SavedTrainingSession _squats(DateTime ended, int minutes) =>
+    SavedTrainingSession(
+      ownerId: 'profile-user',
+      state: SavedSessionState.confirmed,
+      result: TrainingSessionResult(
+        sessionId: ended.toIso8601String(),
+        exerciseId: TrainingMovement.squat.id,
+        rulesVersion: TrainingMovement.squat.rulesVersion,
+        source: TrainingSource.camera,
+        startedAtUtc: ended.subtract(Duration(minutes: minutes)),
+        endedAtUtc: ended,
+        activeDuration: Duration(minutes: minutes),
+        validReps: 10,
+      ),
+    );
+
 void main() {
+  test('walking and exercise are kept apart and add up to the total', () {
+    final now = DateTime(2026, 12, 2, 20);
+    final sessions = [_squats(DateTime(2026, 12, 2, 12), 12)];
+    const steps = {'2026-12-01': 9000, '2026-12-02': 3000, '2026-12-03': 500};
+    final summary = summarizeProfileActivity(sessions, steps, [
+      (day: DateTime(2026, 12, 1), kg: 65),
+    ], now);
+    expect(summary.steps, [null, 9000, 3000, null, null, null, null]);
+    expect(summary.exercise, [
+      Duration.zero,
+      Duration.zero,
+      const Duration(minutes: 12),
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect(summary.walkingCalories, 260);
+    expect(summary.exerciseCalories, 36);
+    expect(summary.calories, 296);
+
+    // Steps and minutes do not need a weight, only the calories do.
+    final unweighed = summarizeProfileActivity(
+      sessions,
+      steps,
+      const [],
+      now,
+    );
+    expect(unweighed.steps, summary.steps);
+    expect(unweighed.exercise, summary.exercise);
+    expect(unweighed.calories, isNull);
+    expect(unweighed.walkingCalories, isNull);
+    expect(unweighed.exerciseCalories, isNull);
+  });
+
+  testWidgets('the rings show today and the average of a past week', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(392, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final now = DateTime.now();
+    final monday = DateTime(now.year, now.month, now.day - now.weekday + 1);
+    DateTime lastWeek(int day) =>
+        DateTime(monday.year, monday.month, monday.day - 7 + day, 12);
+    final status = StateProvider<String>((_) => 'ready');
+    final repo = _AuthRepository();
+    when(() => repo.currentUserSnapshot).thenReturn(
+      User(
+        id: 'profile-user',
+        displayName: 'Rival',
+        alias: 'rival',
+        email: 'rival@example.com',
+        authProvider: AuthProviderType.email,
+        createdAt: DateTime.utc(2026),
+      ),
+    );
+    when(() => repo.onAuthStateChange)
+        .thenAnswer((_) => const Stream<User?>.empty());
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith((_) => AuthController(repo)),
+          savedTrainingSessionsProvider.overrideWith(
+            (_) => Stream.value([
+              _squats(now, 12),
+              _squats(lastWeek(0), 28),
+              _squats(lastWeek(3), 42),
+            ]),
+          ),
+          profileStepsProvider.overrideWith((ref, period) async {
+            final current = ref.watch(status);
+            return (
+              status: current,
+              days: current == 'permission'
+                  ? <String, int>{}
+                  : {
+                      if (period.start == monday) stepsDayKey(now): 3400,
+                      if (period.start != monday) ...{
+                        stepsDayKey(lastWeek(0)): 8000,
+                        stepsDayKey(lastWeek(1)): 5000,
+                      },
+                    },
+            );
+          }),
+          weightHistoryProvider.overrideWith(
+            (_) => Stream.value([(day: lastWeek(0), kg: 65.0)]),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: ProfileView())),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pasos de hoy'), findsOneWidget);
+    expect(find.text('3,400'), findsOneWidget);
+    expect(find.text('12 min'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Pasos, hoy: 3,400 de 6,000'),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel('Ejercicio, hoy: 12 min de 20 min'),
+      findsOneWidget,
+    );
+    expect(find.text('74 kcal en la semana'), findsOneWidget);
+    expect(find.text('36 kcal en la semana'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Semana anterior'));
+    await tester.pumpAndSettle();
+    // Steps average the days with a reading; exercise counts the rest days.
+    expect(
+      find.bySemanticsLabel('Pasos, promedio por día: 6,500 de 6,000'),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel('Ejercicio, promedio por día: 10 min de 20 min'),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel('Lunes, 8,000 pasos'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Jueves, 42 min de ejercicio'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('Semana siguiente'));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ProfileView)),
+    );
+    container.read(status.notifier).state = 'permission';
+    await tester.pumpAndSettle();
+    expect(find.text('Conéctalos en Entrenar'), findsOneWidget);
+    expect(find.bySemanticsLabel('Pasos, hoy: sin datos'), findsOneWidget);
+    expect(find.text('12 min'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test(
     'days before the first weight use it and future days are omitted',
     () {
@@ -38,6 +191,64 @@ void main() {
       expect(summary.average, 140);
     },
   );
+
+  for (final scale in [1.5, 2.0]) {
+    testWidgets('weight labels do not overlap with text at $scale', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(360, 760));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final now = DateTime.now();
+      final repo = _AuthRepository();
+      when(() => repo.currentUserSnapshot).thenReturn(
+        User(
+          id: 'profile-user',
+          displayName: 'Rival',
+          alias: 'rival',
+          email: 'rival@example.com',
+          authProvider: AuthProviderType.email,
+          createdAt: DateTime.utc(2026),
+        ),
+      );
+      when(() => repo.onAuthStateChange)
+          .thenAnswer((_) => const Stream<User?>.empty());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authControllerProvider.overrideWith((_) => AuthController(repo)),
+            savedTrainingSessionsProvider.overrideWith(
+              (_) => Stream.value([]),
+            ),
+            profileStepsProvider.overrideWith(
+              (_, _) async => (status: 'ready', days: <String, int>{}),
+            ),
+            weightHistoryProvider.overrideWith(
+              (_) => Stream.value([(day: now, kg: 65.0)]),
+            ),
+          ],
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: const Scaffold(body: ProfileView()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('64,3'), 100);
+      expect(
+        tester.getBottomLeft(find.text('65,7')).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.text('65,0')).dy),
+      );
+      expect(
+        tester.getBottomLeft(find.text('65,0')).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.text('64,3')).dy),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'narrow profile renders real sample data and opens account settings',
@@ -261,8 +472,14 @@ void main() {
       expect(find.text('70,0 kg'), findsNothing);
       await tester.tap(find.byTooltip('Ajustes de cuenta'));
       await tester.pumpAndSettle();
+      final settings = find.byType(Scrollable).last;
+      expect(find.text('Edad'), findsOneWidget);
+      await tester.drag(settings, const Offset(0, -400));
+      await tester.pumpAndSettle();
       expect(find.text('Cerrar sesión'), findsOneWidget);
       expect(find.text('Eliminar cuenta'), findsOneWidget);
+      await tester.drag(settings, const Offset(0, 400));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Alias de Liga'));
       await tester.pumpAndSettle();
       expect(find.text('Cambiar alias de Liga'), findsOneWidget);

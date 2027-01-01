@@ -12,6 +12,7 @@ import 'package:rivalfit/features/profile/domain/body_limits.dart';
 import 'package:rivalfit/features/profile/presentation/profile_activity.dart';
 import 'package:rivalfit/features/profile/presentation/profile_alias.dart';
 import 'package:rivalfit/features/profile/presentation/weight_history.dart';
+import 'package:rivalfit/features/profile/presentation/widgets/health_cards.dart';
 import 'package:rivalfit/features/profile/presentation/widgets/profile_photo_button.dart';
 
 import '../training_progress.dart';
@@ -165,7 +166,7 @@ class _ProfileViewState extends ConsumerState<ProfileView>
       child: LayoutBuilder(
         builder: (context, constraints) {
           final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-          final reserved = constraints.maxWidth < 360 ? 650 : 580;
+          final reserved = constraints.maxWidth < 360 ? 694 : 624;
           final room = constraints.maxHeight / math.max(1.0, textScale);
           final plotHeight = (48 + math.max(0.0, (room - reserved) / 2))
               .clamp(48.0, 148.0)
@@ -268,6 +269,27 @@ class _ProfileViewState extends ConsumerState<ProfileView>
                   _savedWeights[entry.day] = entry;
                   _offset = 0;
                 }),
+              ),
+              const SizedBox(height: 7),
+              _Panel(
+                child: HealthyWeightCard(
+                  user: user,
+                  latest: history.firstOrNull,
+                  loading: weights.isLoading,
+                  failed: weights.hasError,
+                  now: now,
+                  formatDate: _date,
+                ),
+              ),
+              const SizedBox(height: 7),
+              _Panel(
+                child: HealthCareCard(
+                  trainedDays: switch (sessions.valueOrNull) {
+                    final saved? => trainedDaysLately(saved, now),
+                    null => null,
+                  },
+                  ageYears: user.ageYears,
+                ),
               ),
             ],
           );
@@ -424,13 +446,12 @@ class _ActivityCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final average = activity.average;
-    final observed = activity.days.whereType<ActivityDay>().length;
+    final duration = activity.duration;
+    final done = '${activity.reps} reps · ${_exerciseTime(duration)}';
     final detail = switch (stepsStatus) {
       'partial' => 'Health Connect devolvió pasos parciales.',
       _ when average != null =>
-        observed == 1
-            ? '$average kcal/día · 1 día'
-            : '$average kcal/día · $observed días',
+        sessionsAvailable ? '$average kcal/día · $done' : '$average kcal/día',
       _ when loading => 'Cargando actividad…',
       _ when historyFailed => 'No se pudo consultar tu historial de peso.',
       _ when !hasWeight => 'Registra tu peso para estimar calorías.',
@@ -438,10 +459,45 @@ class _ActivityCard extends StatelessWidget {
       'error' => 'Por ahora no se pudieron consultar tus pasos.',
       _ => 'Sin actividad registrada en este periodo.',
     };
-    final duration = activity.duration;
-    final time = duration.inMinutes == 0 && duration.inSeconds > 0
-        ? '${duration.inSeconds} s'
-        : '${duration.inMinutes} min';
+    final showsDone =
+        sessionsAvailable &&
+        duration > Duration.zero &&
+        (average == null || stepsStatus == 'partial');
+
+    // The rings show today. A past period has no today, so they show its
+    // average day instead.
+    final today = DateUtils.dateOnly(now);
+    final isCurrent =
+        !today.isBefore(period.start) &&
+        today.isBefore(DateUtils.addDaysToDate(period.start, period.days));
+    final index = isCurrent
+        ? DateTime.utc(today.year, today.month, today.day)
+              .difference(
+                DateTime.utc(
+                  period.start.year,
+                  period.start.month,
+                  period.start.day,
+                ),
+              )
+              .inDays
+        : null;
+    final steps = index == null
+        ? _average(activity.steps)?.round()
+        : activity.steps[index];
+    final exerciseSeconds = [
+      for (final time in activity.exercise) time?.inSeconds,
+    ];
+    final seconds = !sessionsAvailable
+        ? null
+        : index == null
+        ? _average(exerciseSeconds)?.round()
+        : exerciseSeconds[index];
+    final exercise = seconds == null ? null : Duration(seconds: seconds);
+
+    final format = MaterialLocalizations.of(context).formatDecimal;
+    final hasSteps = activity.steps.any((count) => count != null);
+    final inPeriod = byMonth ? 'en el mes' : 'en la semana';
+    final when = isCurrent ? 'hoy' : 'promedio por día';
     return _Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -449,53 +505,89 @@ class _ActivityCard extends StatelessWidget {
           Row(
             children: [
               const Expanded(
-                child: Text('Calorías estimadas', style: _titleLight),
-              ),
-              const SizedBox(width: 6),
-              Flexible(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    activity.calories == null
-                        ? '– kcal'
-                        : '${activity.calories} kcal',
-                    style: _number.copyWith(
-                      color: AppColors.carbon,
-                      fontSize: 23,
-                    ),
-                  ),
+                  alignment: Alignment.centerLeft,
+                  child: Text('Calorías estimadas', style: _titleLight),
                 ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                activity.calories == null
+                    ? '– kcal'
+                    : '${activity.calories} kcal',
+                style: _number.copyWith(color: AppColors.carbon, fontSize: 23),
               ),
             ],
           ),
           Text(detail, style: _muted),
-          if (sessionsAvailable)
-            Text('${activity.reps} reps · $time', style: _muted)
-          else if (onRetrySessions != null)
+          if (showsDone)
+            Text(done, style: _muted)
+          else if (!sessionsAvailable && onRetrySessions != null)
             TextButton(
               onPressed: onRetrySessions,
               child: const Text('Reintentar actividad'),
             ),
-          const SizedBox(height: 4),
-          const Wrap(
-            spacing: 12,
-            runSpacing: 4,
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _Legend('Ejercicio', _chartLime),
-              _Legend('Caminata', _walkingInk),
+              Expanded(
+                child: _GoalColumn(
+                  title: isCurrent ? 'Pasos de hoy' : 'Pasos por día',
+                  icon: Icons.directions_walk_rounded,
+                  color: _walkingInk,
+                  value: steps?.toDouble(),
+                  goal: dailyStepsGoal.toDouble(),
+                  valueText: steps == null ? '–' : format(steps),
+                  goalText: 'de ${format(dailyStepsGoal)}',
+                  semantics: steps == null
+                      ? 'Pasos, $when: sin datos'
+                      : 'Pasos, $when: ${format(steps)} de ${format(dailyStepsGoal)}',
+                  days: activity.steps,
+                  describe: (value) => '${format(value.round())} pasos',
+                  footer: !hasSteps
+                      ? stepsStatus == 'permission'
+                            ? 'Conéctalos en Entrenar'
+                            : 'Sin datos'
+                      : activity.walkingCalories == null
+                      ? '– kcal'
+                      : '${activity.walkingCalories} kcal $inPeriod',
+                  period: period,
+                  byMonth: byMonth,
+                  now: now,
+                  plotHeight: plotHeight,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _GoalColumn(
+                  title: isCurrent ? 'Ejercicio de hoy' : 'Ejercicio por día',
+                  icon: Icons.fitness_center_rounded,
+                  color: _chartLime,
+                  value: exercise?.inSeconds.toDouble(),
+                  goal: dailyExerciseGoal.inSeconds.toDouble(),
+                  valueText: exercise == null ? '–' : _exerciseTime(exercise),
+                  goalText: 'de ${dailyExerciseGoal.inMinutes} min',
+                  semantics: exercise == null
+                      ? 'Ejercicio, $when: sin datos'
+                      : 'Ejercicio, $when: ${_exerciseTime(exercise)} de ${dailyExerciseGoal.inMinutes} min',
+                  days: sessionsAvailable
+                      ? exerciseSeconds
+                      : List.filled(period.days, null),
+                  describe: (value) =>
+                      '${_exerciseTime(Duration(seconds: value.round()))} de ejercicio',
+                  footer:
+                      !sessionsAvailable || activity.exerciseCalories == null
+                      ? '– kcal'
+                      : '${activity.exerciseCalories} kcal $inPeriod',
+                  period: period,
+                  byMonth: byMonth,
+                  now: now,
+                  plotHeight: plotHeight,
+                ),
+              ),
             ],
-          ),
-          const SizedBox(height: 5),
-          Semantics(
-            label: 'Calorías estimadas en el periodo seleccionado',
-            child: _ActivityBars(
-              days: activity.days,
-              period: period,
-              byMonth: byMonth,
-              now: now,
-              height: plotHeight,
-            ),
           ),
         ],
       ),
@@ -503,32 +595,177 @@ class _ActivityCard extends StatelessWidget {
   }
 }
 
-class _Legend extends StatelessWidget {
-  const _Legend(this.label, this.color);
-  final String label;
+String _exerciseTime(Duration time) => time.inMinutes == 0 && time.inSeconds > 0
+    ? '${time.inSeconds} s'
+    : '${time.inMinutes} min';
+
+/// Mean of the known days, or null when none is known.
+double? _average(Iterable<int?> days) {
+  final known = days.whereType<int>().toList();
+  if (known.isEmpty) return null;
+  return known.fold(0, (sum, value) => sum + value) / known.length;
+}
+
+/// One activity with its own goal and scale, so that a long walk never hides
+/// the exercise.
+class _GoalColumn extends StatelessWidget {
+  const _GoalColumn({
+    required this.title,
+    required this.icon,
+    required this.color,
+    required this.value,
+    required this.goal,
+    required this.valueText,
+    required this.goalText,
+    required this.semantics,
+    required this.days,
+    required this.describe,
+    required this.footer,
+    required this.period,
+    required this.byMonth,
+    required this.now,
+    required this.plotHeight,
+  });
+
+  final String title, valueText, goalText, semantics, footer;
+  final IconData icon;
+  final Color color;
+  final double? value;
+  final double goal;
+  final List<int?> days;
+  final String Function(double value) describe;
+  final ProfilePeriod period;
+  final bool byMonth;
+  final DateTime now;
+  final double plotHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final ring = (52 + plotHeight * .5).clamp(76.0, 104.0).toDouble();
+    return Column(
+      children: [
+        Semantics(
+          container: true,
+          label: semantics,
+          child: ExcludeSemantics(
+            child: Column(
+              children: [
+                SizedBox.square(
+                  dimension: ring,
+                  child: CustomPaint(
+                    painter: _GoalRing((value ?? 0) / goal, color),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(icon, size: 18, color: AppColors.carbon),
+                            Text(
+                              valueText,
+                              style: _number.copyWith(
+                                color: AppColors.carbon,
+                                fontSize: 18,
+                                letterSpacing: -.3,
+                              ),
+                            ),
+                            Text(
+                              goalText,
+                              style: _muted.copyWith(fontSize: 11, height: 1.2),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      color: AppColors.carbon,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 5),
+        _GoalBars(
+          days: days,
+          goal: goal,
+          color: color,
+          describe: describe,
+          period: period,
+          byMonth: byMonth,
+          now: now,
+          height: (plotHeight * .45).clamp(28.0, 60.0).toDouble(),
+        ),
+        const SizedBox(height: 3),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(footer, style: _muted.copyWith(fontSize: 12)),
+        ),
+      ],
+    );
+  }
+}
+
+class _GoalRing extends CustomPainter {
+  const _GoalRing(this.progress, this.color);
+
+  final double progress;
   final Color color;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      CircleAvatar(radius: 4, backgroundColor: color),
-      const SizedBox(width: 5),
-      Text(label, style: _muted.copyWith(fontSize: 12)),
-    ],
-  );
+  void paint(Canvas canvas, Size size) {
+    const stroke = 8.0;
+    final circle = (Offset.zero & size).deflate(stroke / 2);
+    final brush = Paint()
+      ..color = AppColors.subtleBorder
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawOval(circle, brush);
+    if (progress <= 0) return;
+    canvas.drawArc(
+      circle,
+      -math.pi / 2,
+      math.min(progress, 1) * 2 * math.pi,
+      false,
+      brush..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GoalRing oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.color != color;
 }
 
-class _ActivityBars extends StatelessWidget {
-  const _ActivityBars({
+/// The days of the week, or the average day of each week of the month, against
+/// the daily goal.
+class _GoalBars extends StatelessWidget {
+  const _GoalBars({
     required this.days,
+    required this.goal,
+    required this.color,
+    required this.describe,
     required this.period,
     required this.byMonth,
     required this.now,
     required this.height,
   });
 
-  final List<ActivityDay?> days;
+  final List<int?> days;
+  final double goal;
+  final Color color;
+  final String Function(double value) describe;
   final ProfilePeriod period;
   final bool byMonth;
   final DateTime now;
@@ -537,22 +774,12 @@ class _ActivityBars extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bucketSize = byMonth ? 7 : 1;
-    final groups = [
+    final bars = [
       for (var i = 0; i < days.length; i += bucketSize)
-        days.skip(i).take(bucketSize).whereType<ActivityDay>().toList(),
+        _average(days.skip(i).take(bucketSize)),
     ];
-    final bars = groups.map<ActivityDay?>((group) {
-      if (group.isEmpty) return null;
-      return (
-        training: group.fold(0.0, (sum, day) => sum + day.training),
-        walking: group.fold(0.0, (sum, day) => sum + day.walking),
-      );
-    }).toList();
-    final peak = bars.whereType<ActivityDay>().fold(
-      0.0,
-      (peak, day) => math.max(peak, day.training + day.walking),
-    );
-    final top = math.max(50, (peak / 50).ceil() * 50);
+    // The goal line stays just inside the plot when no day goes past it.
+    final top = bars.whereType<double>().fold(goal * 1.05, math.max);
     const labels = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
     const names = [
       'Lunes',
@@ -563,83 +790,80 @@ class _ActivityBars extends StatelessWidget {
       'Sábado',
       'Domingo',
     ];
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Stack(
       children: [
-        _ChartScale(height: height, labels: ['$top', '${top ~/ 2}', '0']),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Stack(
-            children: [
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                height: height,
-                child: const CustomPaint(painter: _ChartGrid()),
-              ),
-              Row(
-                children: [
-                  for (var index = 0; index < bars.length; index++)
-                    Expanded(
-                      child: _DayColumn(
-                        day: bars[index],
-                        dayLabel: byMonth
-                            ? '${index * bucketSize + 1}–${math.min((index + 1) * bucketSize, period.days)}'
-                            : labels[index],
-                        dayName: byMonth
-                            ? 'Días ${index * bucketSize + 1} a ${math.min((index + 1) * bucketSize, period.days)}'
-                            : names[index],
-                        isToday:
-                            !byMonth &&
-                            DateUtils.isSameDay(
-                              DateUtils.addDaysToDate(period.start, index),
-                              now,
-                            ),
-                        isFuture: DateUtils.addDaysToDate(
-                          period.start,
-                          index * bucketSize,
-                        ).isAfter(now),
-                        scale: height / top,
-                        height: height,
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: height,
+          child: CustomPaint(painter: _GoalLine(goal / top)),
+        ),
+        Row(
+          children: [
+            for (final (index, value) in bars.indexed)
+              Expanded(
+                child: _GoalBar(
+                  value: value,
+                  label: byMonth ? '${index * bucketSize + 1}' : labels[index],
+                  name: byMonth
+                      ? 'Días ${index * bucketSize + 1} a ${math.min((index + 1) * bucketSize, period.days)}'
+                      : names[index],
+                  description: value == null
+                      ? null
+                      : byMonth
+                      ? '${describe(value)} por día'
+                      : describe(value),
+                  isToday:
+                      !byMonth &&
+                      DateUtils.isSameDay(
+                        DateUtils.addDaysToDate(period.start, index),
+                        now,
                       ),
-                    ),
-                ],
+                  isFuture: DateUtils.addDaysToDate(
+                    period.start,
+                    index * bucketSize,
+                  ).isAfter(now),
+                  color: color,
+                  scale: height / top,
+                  height: height,
+                ),
               ),
-            ],
-          ),
+          ],
         ),
       ],
     );
   }
 }
 
-class _DayColumn extends StatelessWidget {
-  const _DayColumn({
-    required this.day,
-    required this.dayLabel,
-    required this.dayName,
+class _GoalBar extends StatelessWidget {
+  const _GoalBar({
+    required this.value,
+    required this.label,
+    required this.name,
+    required this.description,
     required this.isToday,
     required this.isFuture,
+    required this.color,
     required this.scale,
     required this.height,
   });
 
-  final ActivityDay? day;
-  final String dayLabel, dayName;
+  final double? value;
+  final String label, name;
+  final String? description;
   final bool isToday, isFuture;
+  final Color color;
   final double scale, height;
 
   @override
   Widget build(BuildContext context) {
-    final value = day;
-    final total = value == null ? null : value.training + value.walking;
+    final amount = value ?? 0;
     return Semantics(
+      container: true,
       label: isFuture
-          ? '$dayName, día pendiente'
-          : total == null
-          ? '$dayName, sin datos'
-          : '$dayName, ${total.round()} kilocalorías estimadas',
+          ? '$name, día pendiente'
+          : '$name, ${description ?? 'sin datos'}',
       child: ExcludeSemantics(
         child: Column(
           children: [
@@ -649,38 +873,31 @@ class _DayColumn extends StatelessWidget {
                 alignment: Alignment.bottomCenter,
                 child: FractionallySizedBox(
                   widthFactor: .62,
-                  child: value != null && total! > 0
-                      ? ClipRRect(
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(5),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SizedBox(
-                                height: value.training * scale,
-                                child: const ColoredBox(color: _chartLime),
-                              ),
-                              SizedBox(
-                                height: value.walking * scale,
-                                child: const ColoredBox(color: _walkingInk),
-                              ),
-                            ],
-                          ),
-                        )
-                      : SizedBox(
-                          height: isFuture ? 0 : 3,
-                          child: ColoredBox(
-                            color: total == 0
-                                ? AppColors.grayMain
-                                : AppColors.subtleBorder,
-                          ),
-                        ),
+                  child: SizedBox(
+                    height: isFuture
+                        ? 0
+                        : amount > 0
+                        ? math.max(3, amount * scale)
+                        : 3,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: amount > 0
+                            ? color
+                            : value == null
+                            ? AppColors.subtleBorder
+                            : AppColors.grayMain,
+                        borderRadius: amount > 0
+                            ? const BorderRadius.vertical(
+                                top: Radius.circular(4),
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 3),
             DecoratedBox(
               decoration: BoxDecoration(
                 color: isToday ? const Color(0xFFEAF6CE) : Colors.transparent,
@@ -689,7 +906,7 @@ class _DayColumn extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Text(
-                  dayLabel,
+                  label,
                   maxLines: 1,
                   style: _muted.copyWith(fontSize: 11),
                 ),
@@ -702,11 +919,44 @@ class _DayColumn extends StatelessWidget {
   }
 }
 
+/// Baseline plus a dashed line at the daily goal.
+class _GoalLine extends CustomPainter {
+  const _GoalLine(this.goalFraction);
+
+  final double goalFraction;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final brush = Paint()..color = AppColors.subtleBorder;
+    final base = size.height - .5;
+    canvas.drawLine(Offset(0, base), Offset(size.width, base), brush);
+    final y = size.height * (1 - goalFraction);
+    brush.color = AppColors.textPlaceholder;
+    for (var x = 0.0; x < size.width; x += 6) {
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(math.min(x + 3, size.width), y),
+        brush,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GoalLine oldDelegate) =>
+      oldDelegate.goalFraction != goalFraction;
+}
+
 class _ChartScale extends StatelessWidget {
   const _ChartScale({required this.height, required this.labels});
 
   final double height;
   final List<String> labels;
+
+  static final _style = _muted.copyWith(fontSize: 10, height: 1.4);
+
+  /// Room for three labels at the phone's text size, one pixel apart.
+  static double minHeight(BuildContext context) =>
+      3 * (MediaQuery.textScalerOf(context).scale(10) * 1.4 + 1);
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
@@ -716,8 +966,7 @@ class _ChartScale extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          for (final label in labels)
-            Text(label, style: _muted.copyWith(fontSize: 10)),
+          for (final label in labels) Text(label, style: _style),
         ],
       ),
     ),
@@ -886,6 +1135,7 @@ class _WeightChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final height = math.max(this.height, _ChartScale.minHeight(context));
     final weights = points.map((entry) => entry.kg);
     final lowest = weights.fold<double?>(
       null,

@@ -20,7 +20,6 @@ class _DailyStepsCardState extends ConsumerState<DailyStepsCard>
   static const _stepControl = MethodChannel('rivalfit/cardio');
   static const _stepEvents = EventChannel('rivalfit/cardio_steps');
   static const _appSettings = MethodChannel('rivalfit/app_settings');
-  static const _goal = 6000;
   Timer? _timer;
   StreamSubscription<dynamic>? _liveSubscription;
   String _status = 'loading';
@@ -326,12 +325,12 @@ class _DailyStepsCardState extends ConsumerState<DailyStepsCard>
           ),
           const SizedBox(height: 3),
           Text(
-            _estimate >= _goal ? 'Meta cumplida' : 'Meta ${format(_goal)}',
+            _estimate >= dailyStepsGoal ? 'Meta cumplida' : 'Meta ${format(dailyStepsGoal)}',
             style: const TextStyle(fontSize: 12),
           ),
           const SizedBox(height: 5),
           LinearProgressIndicator(
-            value: (_estimate / _goal).clamp(0.0, 1.0),
+            value: (_estimate / dailyStepsGoal).clamp(0.0, 1.0),
             color: AppColors.volt,
             backgroundColor: const Color(0xFFE1E1DF),
             borderRadius: BorderRadius.circular(8),
