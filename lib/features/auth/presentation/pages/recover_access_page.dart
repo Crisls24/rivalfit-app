@@ -188,7 +188,7 @@ class _RecoverAccessPageState extends ConsumerState<RecoverAccessPage> {
         BrandMark(size: 26),
         SizedBox(width: 9),
         Text(
-          'RIVALFIT',
+          'RETALY',
           style: TextStyle(
             color: AppColors.textWhite,
             fontSize: 15,
@@ -339,18 +339,6 @@ class _RecoverAccessPageState extends ConsumerState<RecoverAccessPage> {
           onCompleted: (code) =>
               ref.read(recoveryControllerProvider.notifier).verifyCode(code),
         ),
-        const SizedBox(height: 12),
-        if (state.isSubmitting)
-          const ClipRRect(
-            borderRadius: BorderRadius.all(Radius.circular(1)),
-            child: LinearProgressIndicator(
-              minHeight: 2,
-              color: AppColors.primary,
-              backgroundColor: Colors.transparent,
-            ),
-          )
-        else
-          const SizedBox(height: 2),
         if (state.errorMessage != null) ...[
           const SizedBox(height: 10),
           Center(
@@ -424,7 +412,7 @@ class _RecoverAccessPageState extends ConsumerState<RecoverAccessPage> {
           const SizedBox(height: 8),
           Center(
             child: const Text(
-              'Establece una nueva contraseña para volver a entrar a RivalFit.',
+              'Establece una nueva contraseña para volver a entrar a Retaly.',
               style: TextStyle(
                 color: AppColors.textGray,
                 fontSize: 14,

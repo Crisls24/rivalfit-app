@@ -1,82 +1,124 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rivalfit/features/auth/presentation/widgets/otp_code_input.dart';
-
-Widget _wrap(Widget child) => MaterialApp(
-      home: Scaffold(body: Center(child: child)),
-    );
+import 'package:rivalfit/features/auth/presentation/widgets/primary_button.dart';
 
 void main() {
-  testWidgets('al completar los 6 digitos hace onCompleted', (tester) async {
-    final completed = <String>[];
-    await tester.pumpWidget(_wrap(OtpCodeInput(onCompleted: completed.add)));
+  final field = find.byType(TextField);
+  late List<String> sent;
+  setUp(() => sent = []);
 
-    for (var i = 0; i < 6; i++) {
-      await tester.enterText(find.byType(TextField).at(i), '${i + 1}');
+  Future<void> show(
+    WidgetTester tester, {
+    String? initialCode,
+    String? errorText,
+    bool isVerifying = false,
+  }) => tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: OtpCodeInput(
+          initialCode: initialCode,
+          errorText: errorText,
+          isVerifying: isVerifying,
+          onCompleted: sent.add,
+        ),
+      ),
+    ),
+  );
+
+  Future<void> type(WidgetTester tester, String code) async {
+    for (var end = 1; end <= code.length; end++) {
+      await tester.enterText(field, code.substring(0, end));
       await tester.pump();
     }
+  }
 
-    expect(completed, ['123456']);
+  String shown(WidgetTester tester) =>
+      tester.widget<TextField>(field).controller!.text;
+
+  bool enabled(WidgetTester tester) =>
+      tester.widget<PrimaryButton>(find.byType(PrimaryButton)).onPressed !=
+      null;
+
+  testWidgets('six typed digits wait for the button', (tester) async {
+    await show(tester);
+    await type(tester, '12345');
+    expect(enabled(tester), isFalse);
+
+    await type(tester, '123456');
+    expect(sent, isEmpty);
+
+    await tester.tap(find.text('Verificar código'));
+    expect(sent, ['123456']);
   });
 
-  testWidgets('el paste de varios digitos se reparte y completa', (tester) async {
-    final completed = <String>[];
-    await tester.pumpWidget(_wrap(OtpCodeInput(onCompleted: completed.add)));
+  testWidgets('eight typed digits are sent once, never at six', (tester) async {
+    await show(tester);
+    await type(tester, '1234567');
+    expect(sent, isEmpty);
+    expect(enabled(tester), isFalse);
 
-    await tester.enterText(find.byType(TextField).at(0), '987654');
+    await tester.enterText(field, '12345678');
     await tester.pump();
-
-    expect(completed, ['987654']);
+    expect(sent, ['12345678']);
   });
 
-  testWidgets('initialCode rellena las cajas y verifica automaticamente',
-      (tester) async {
-    final completed = <String>[];
-    await tester.pumpWidget(
-      _wrap(OtpCodeInput(initialCode: '246810', onCompleted: completed.add)),
-    );
-    await tester.pump();
+  testWidgets('the keyboard also sends a six-digit code', (tester) async {
+    await show(tester);
+    await type(tester, '123456');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    expect(sent, ['123456']);
+  });
 
-    for (var i = 0; i < 6; i++) {
-      expect(
-        tester.widget<TextField>(find.byType(TextField).at(i)).controller!.text,
-        '246810'[i],
-        reason: 'la caja $i debio prellenarse',
+  for (final code in ['987654', '98765432']) {
+    testWidgets('a pasted code of ${code.length} is sent at once', (
+      tester,
+    ) async {
+      await show(tester);
+      await tester.enterText(
+        field,
+        '${code.substring(0, 3)} ${code.substring(3)}',
       );
-    }
-    expect(completed, ['246810']);
+      await tester.pump();
+      expect(sent, [code]);
+    });
+
+    testWidgets('the link fills and sends a code of ${code.length}', (
+      tester,
+    ) async {
+      await show(tester, initialCode: code);
+      await tester.pump();
+      expect(shown(tester), code);
+      expect(sent, [code]);
+    });
+  }
+
+  testWidgets('deleting a digit sends nothing', (tester) async {
+    await show(tester);
+    await type(tester, '1234567');
+    await tester.enterText(field, '123456');
+    await tester.pump();
+    expect(sent, isEmpty);
+    expect(enabled(tester), isTrue);
   });
 
-  testWidgets('errorText limpia las cajas', (tester) async {
-    await tester.pumpWidget(_wrap(OtpCodeInput()));
-    await tester.enterText(find.byType(TextField).at(0), '1');
-    await tester.pump();
+  testWidgets('an error clears the code', (tester) async {
+    await show(tester);
+    await type(tester, '123456');
+    await show(tester, errorText: 'Código incorrecto');
+    await tester.pumpAndSettle();
+    expect(shown(tester), isEmpty);
+    expect(enabled(tester), isFalse);
 
-    expect(
-      tester.widget<TextField>(find.byType(TextField).at(0)).controller!.text,
-      '1',
-    );
-
-    await tester.pumpWidget(_wrap(OtpCodeInput(errorText: 'Código incorrecto')));
-    await tester.pump(const Duration(milliseconds: 500));
-
-    for (var i = 0; i < 6; i++) {
-      expect(
-        tester.widget<TextField>(find.byType(TextField).at(i)).controller!.text,
-        isEmpty,
-        reason: 'la caja $i debio limpiarse tras el error',
-      );
-    }
+    await tester.enterText(field, '654321');
+    expect(sent, ['654321']);
   });
 
-  testWidgets('readOnly mientras isVerifying bloquea la entrada', (tester) async {
-    await tester.pumpWidget(_wrap(OtpCodeInput(isVerifying: true)));
-    await tester.enterText(find.byType(TextField).at(0), '1');
-    await tester.pump();
-
-    expect(
-      tester.widget<TextField>(find.byType(TextField).at(0)).controller!.text,
-      isEmpty,
-    );
+  testWidgets('nothing can be typed or sent while it is checked', (
+    tester,
+  ) async {
+    await show(tester, isVerifying: true);
+    expect(tester.widget<TextField>(field).readOnly, isTrue);
+    expect(enabled(tester), isFalse);
   });
 }

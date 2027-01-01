@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rivalfit/features/auth/domain/repositories/auth_repository.dart';
 
-const int recoveryOtpLength = 6;
+import '../widgets/otp_code_input.dart' show isOtpLength;
 
 /// Duración del cooldown de reenvío en segundos. Coincide con el límite SMTP
 /// de GoTrue (1 email/min por usuario) para no chocar con el rate-limit.
@@ -105,7 +105,7 @@ class RecoveryController extends StateNotifier<RecoveryState> {
   /// respete el límite SMTP de GoTrue.
   void startFromLink({required String email, required String code}) {
     final trimmed = email.trim();
-    if (trimmed.isEmpty || code.length != recoveryOtpLength) return;
+    if (trimmed.isEmpty || !isOtpLength(code.length)) return;
     _cooldownTimer?.cancel();
     state = RecoveryState(
       step: RecoveryStep.otp,
@@ -116,9 +116,9 @@ class RecoveryController extends StateNotifier<RecoveryState> {
     _startCooldown();
   }
 
-  /// Estado 2 -> 3. Valida los 6 digitos automaticamente al completarlos.
+  /// Estado 2 -> 3. Valida el codigo del correo, de 6 u 8 digitos.
   Future<void> verifyCode(String code) async {
-    if (code.length != recoveryOtpLength || state.isSubmitting) return;
+    if (!isOtpLength(code.length) || state.isSubmitting) return;
     final email = state.email;
     if (email == null) return;
 

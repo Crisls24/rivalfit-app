@@ -20,7 +20,7 @@ import 'core/notifications/push_route.dart';
 import 'core/server_url.dart';
 import 'features/auth/presentation/controllers/auth_controller.dart';
 import 'features/auth/presentation/controllers/auth_providers.dart';
-import 'features/auth/presentation/controllers/recovery_controller.dart';
+import 'features/auth/presentation/widgets/otp_code_input.dart' show isOtpLength;
 import 'features/league/data/repositories/demo_league_repository.dart';
 import 'features/league/presentation/controllers/league_providers.dart';
 
@@ -68,7 +68,7 @@ Future<void> main() async {
     oauthPending = false;
   }
   // ignore: avoid_print
-  print('[diag] oauthPending: $oauthPending');
+  if (kDebugMode) print('[diag] oauthPending: $oauthPending');
 
   final leaguePush = leagueDemoMode
       ? null
@@ -251,7 +251,7 @@ class _RivalFitAppState extends ConsumerState<RivalFitApp>
       case DeepLinkKind.reset:
         final email = action.email;
         final code = action.recoveryCode;
-        if (email == null || code == null || code.length != recoveryOtpLength) {
+        if (email == null || code == null || !isOtpLength(code.length)) {
           return;
         }
         if (!_claimLink('$email|$code')) return;
@@ -330,7 +330,7 @@ class _RivalFitAppState extends ConsumerState<RivalFitApp>
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
-      title: 'RivalFit',
+      title: 'Retaly',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
