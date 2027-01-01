@@ -46,31 +46,109 @@ lunes todo empieza de cero.
 <sub>De Bronce a Divino: los 10 rangos de cada grupo muscular</sub>
 </div>
 
-## Los tres problemas más interesantes
+## Por dentro
 
-**1. ¿Cómo sabe que la repetición fue buena?**
-ML Kit ubica el cuerpo en cada imagen y un contador sigue el movimiento
-completo: bajar, llegar al fondo y volver a subir. Si apoyas las rodillas o te
-quedas a medias, no cuenta. Todo ocurre en el teléfono y el video nunca se sube.
-→ [`push_up_counter.dart`](lib/features/exercise/domain/services/push_up_counter.dart)
-
-**2. ¿Y si se va el internet a media rutina?**
-La sesión se guarda primero en el teléfono y se envía después. Aunque se mande
-dos veces, el servidor la registra una sola.
-→ [`training_session_repository.dart`](lib/features/exercise/data/repositories/training_session_repository.dart)
-
-**3. ¿Quién decide los puntos?**
-El servidor. La app manda el resultado y PostgreSQL lo valida, calcula los
-puntos y ordena la liga. Una sesión ya registrada no se puede modificar desde la
-app.
-→ [`exercise_points_v1.sql`](infra/sql/exercise_points_v1.sql)
+| 31 mil líneas de Dart | 320 pruebas | 4 contadores propios | 0 videos enviados |
+| :---: | :---: | :---: | :---: |
+| organizadas por función | en cada cambio a `main` | uno por ejercicio | todo se analiza en el teléfono |
 
 ```mermaid
 flowchart LR
-  A["Cámara"] --> B["ML Kit<br/>ubica el cuerpo"] --> C["Contador<br/>valida la repetición"] --> D["Teléfono<br/>guarda la sesión"]
-  D -->|"sin video"| E[("PostgreSQL<br/>calcula los puntos")] --> F["Liga"]
-  E --> G["Avisos"]
+  subgraph T["En el teléfono"]
+    A["Cámara"] --> B["ML Kit<br/>ubica el cuerpo"] --> C["Contador<br/>valida y guarda"]
+  end
+  subgraph S["En el servidor"]
+    D[("PostgreSQL<br/>valida y da puntos")]
+  end
+  C -->|"sin video"| D
+  D --> E["Liga y ranking"]
+  D --> F["Notificaciones"]
 ```
+
+### 1. ¿Cómo sabe que la repetición fue buena?
+
+ML Kit entrega puntos del cuerpo, no repeticiones. Encima escribí una máquina de
+estados por ejercicio. Así funciona la de lagartijas, que mide la altura del
+hombro sobre la mano:
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> Arriba: postura estable 350 ms
+  Arriba --> Bajando: altura menor a 90 %
+  Bajando --> Abajo: 78 % o menos, por 80 ms
+  Bajando --> Arriba: sube antes, no cuenta
+  Abajo --> Arriba: vuelve a 92 %, cuenta 1
+```
+
+| El problema | La solución |
+| --- | --- |
+| El detector da saltos entre imágenes | Mediana de tres muestras cercanas |
+| La postura parpadea en el límite | Un umbral para entrar y otro, más tolerante, para mantenerse |
+| Levantar las manos parece bajar el cuerpo | El hombro mismo debe descender al menos 14 % |
+| Apoyar las rodillas | Se mide el ángulo entre hombro, rodilla y tobillo |
+| Un teléfono lento se atrasa | Se descartan imágenes mientras otra se procesa |
+
+→ [`push_up_counter.dart`](lib/features/exercise/domain/services/push_up_counter.dart)
+· [`pose_tracking.dart`](lib/features/exercise/domain/services/pose_tracking.dart)
+· [pruebas](test/push_up_training_test.dart)
+
+### 2. ¿Y si se va el internet a media rutina?
+
+La sesión recibe un identificador único en el teléfono y lo conserva en todos los
+reintentos. Por eso, enviarla dos veces no suma dos veces:
+
+```mermaid
+sequenceDiagram
+  participant A as App
+  participant L as Archivo local
+  participant P as PostgreSQL
+  A->>L: guarda la sesión
+  A->>P: la envía
+  P--xA: se pierde la respuesta
+  Note over A,L: espera y reintenta
+  A->>P: la envía con el mismo id
+  P-->>A: ya estaba guardada
+  A->>L: marca como confirmada
+```
+
+La espera entre reintentos crece de 15 segundos a 15 minutos. Cada archivo se
+escribe aparte antes de reemplazar al anterior y conserva un respaldo, por si la
+app se cierra a la mitad.
+
+→ [`training_session_repository.dart`](lib/features/exercise/data/repositories/training_session_repository.dart)
+· [`training_session_file_store.dart`](lib/features/exercise/data/datasources/training_session_file_store.dart)
+· [pruebas](test/training_session_repository_test.dart)
+
+### 3. ¿Quién decide los puntos?
+
+El servidor. La app envía lo que hiciste, nunca cuántos puntos vale. Las reglas
+viven en una sola vista de PostgreSQL. Este fragmento aplica el tope de 100
+puntos diarios entre abdominales y plancha:
+
+```sql
+select core.*, least(100, sum(crunches) over so_far
+  + floor(sum(hold_us) over so_far / 3000000))::bigint as total
+from core
+window so_far as (partition by user_id, day
+  order by league_received_at, id rows unbounded preceding)
+```
+
+Las políticas RLS impiden que la app cree, cambie o borre por su cuenta una
+sesión verificada: solo puede registrarla con una función que la valida.
+
+→ [`exercise_points_v1.sql`](infra/sql/exercise_points_v1.sql)
+· [`training_sessions_v1.sql`](infra/sql/training_sessions_v1.sql)
+
+### Decisiones y lo que costaron
+
+| Decisión | Por qué | A cambio de |
+| --- | --- | --- |
+| Analizar en el teléfono | Privacidad, respuesta inmediata y sin gasto de servidor | Calibrar los umbrales con teléfonos reales |
+| Reglas de puntos en SQL | Un solo lugar para cambiarlas y nadie las altera desde la app | Más lógica en la base de datos |
+| Funciones con versión (`_v1`, `_v2`) | Las apps ya instaladas siguen funcionando | Mantener versiones anteriores |
+| Supabase en servidor propio | Control de los datos y del costo | Encargarme de operarlo |
+| Kotlin para pasos y voz | Acceso directo a Health Connect y a la voz del sistema | Escribir esa parte aparte para iPhone |
 
 ## Pruébalo
 
