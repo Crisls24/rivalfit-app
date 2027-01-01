@@ -13,7 +13,7 @@ void main() {
     );
 
     expect(msg, equals(
-      'Te reto a mi Liga de RIVALFIT\n'
+      'Te reto a mi Liga de RETALY\n'
       'LOS CABRONES · 2/10 competidores\n'
       '\n'
       'Esta semana se reinicia el ranking.\n'

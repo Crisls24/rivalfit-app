@@ -97,8 +97,8 @@ void main() {
     await _openSheet(tester, showShareRivalFitSheet);
     await tester.tap(find.text('Copiar enlace'));
     await tester.pumpAndSettle();
-    expect(copied, 'https://rivalfit.iscx.site/#descargar');
-    expect(find.text('Compartir RivalFit'), findsOneWidget);
+    expect(copied, 'https://retaly.iscx.site/#descargar');
+    expect(find.text('Compartir Retaly'), findsOneWidget);
     expect(find.text('Enlace copiado'), findsOneWidget);
   });
 

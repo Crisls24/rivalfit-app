@@ -10,7 +10,7 @@ String leagueInviteMessage({
   required int maxMembers,
   required String link,
 }) {
-  return 'Te reto a mi Liga de RIVALFIT\n'
+  return 'Te reto a mi Liga de RETALY\n'
       '$leagueName · $memberCount/$maxMembers competidores\n'
       '\n'
       'Esta semana se reinicia el ranking.\n'

@@ -45,7 +45,7 @@ Future<String?> showLeagueCodeSheet(
   );
 }
 
-const _downloadLink = 'https://rivalfit.iscx.site/#descargar';
+const _downloadLink = 'https://retaly.iscx.site/#descargar';
 
 Future<void> showShareRivalFitSheet(BuildContext context) {
   return showModalBottomSheet<void>(
@@ -83,7 +83,7 @@ class _ShareRivalFitSheetState extends State<_ShareRivalFitSheet> {
       await SharePlus.instance.share(
         ShareParams(
           text:
-              'Descarga RivalFit para entrenar y competir con tus amigos.'
+              'Descarga Retaly para entrenar y competir con tus amigos.'
               '\n\n$_downloadLink',
           sharePositionOrigin: origin,
         ),
@@ -120,7 +120,7 @@ class _ShareRivalFitSheetState extends State<_ShareRivalFitSheet> {
 
   @override
   Widget build(BuildContext context) => _LeagueSheet(
-    title: 'Compartir RivalFit',
+    title: 'Compartir Retaly',
     content: [
       const Text(
         'Envía el enlace de descarga a tus amigos.',
@@ -137,7 +137,7 @@ class _ShareRivalFitSheetState extends State<_ShareRivalFitSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'RivalFit',
+              'Retaly',
               style: TextStyle(
                 color: AppColors.volt,
                 fontSize: 27,

@@ -171,7 +171,7 @@ class LeagueEmptyState extends StatelessWidget {
         _LeagueActionRow(title: 'Tengo un código', onTap: onJoin),
         const SizedBox(height: 8),
         _LeagueActionRow(
-          title: 'Compartir RivalFit',
+          title: 'Compartir Retaly',
           subtitle: 'Envía el enlace de descarga',
           icon: Icons.share_outlined,
           onTap: onInviteFriends,
