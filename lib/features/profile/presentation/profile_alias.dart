@@ -28,15 +28,11 @@ final aliasAvailabilityProvider = FutureProvider.autoDispose
   if (validateProfileAlias(alias) != null) return AliasAvailability.checking;
 
   try {
-    var query = Supabase.instance.client
-        .from('users')
-        .select('id')
-        .ilike('alias', alias);
-    if (key.userId != null) {
-      query = query.neq('id', key.userId!);
-    }
-    final row = await query.maybeSingle().timeout(const Duration(seconds: 8));
-    return row == null ? AliasAvailability.available : AliasAvailability.taken;
+    // The server compares with everyone else's alias and only says yes or no.
+    final available = await Supabase.instance.client
+        .rpc<bool>('alias_available_v1', params: {'p_alias': alias})
+        .timeout(const Duration(seconds: 8));
+    return available ? AliasAvailability.available : AliasAvailability.taken;
   } catch (_) {
     return AliasAvailability.error;
   }

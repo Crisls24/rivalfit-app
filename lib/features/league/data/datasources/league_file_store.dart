@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:rivalfit/features/auth/domain/entities/user.dart'
+    show BodyFigure;
+
 import '../../domain/models/league.dart';
 
 typedef SavedLeague = ({
@@ -115,6 +118,7 @@ Map<String, dynamic> _memberJson(LeagueMember member) => {
   'leg_reps': member.legReps,
   'chest_arm_reps': member.chestArmReps,
   'core_total': member.coreTotal,
+  'body_figure': member.figure?.name,
   'joined_at': member.joinedAt.toIso8601String(),
   if (member.lastSession case final session?)
     'last_session': {
@@ -125,6 +129,7 @@ Map<String, dynamic> _memberJson(LeagueMember member) => {
   if (member.dailyAward case final award?)
     'daily_award': {
       'reps': award.reps,
+      'points': award.points,
       'day': award.day.toIso8601String(),
       'closed': award.closed,
     },
@@ -143,6 +148,7 @@ LeagueMember _member(Map<String, dynamic> json) {
     legReps: json['leg_reps'] as int?,
     chestArmReps: json['chest_arm_reps'] as int?,
     coreTotal: json['core_total'] as int?,
+    figure: BodyFigure.fromStorage(json['body_figure']),
     joinedAt: DateTime.parse(json['joined_at'] as String),
     lastSession: session == null
         ? null
@@ -155,6 +161,7 @@ LeagueMember _member(Map<String, dynamic> json) {
         ? null
         : (
             reps: award['reps'] as int,
+            points: award['points'] as int?,
             day: DateTime.parse(award['day'] as String),
             closed: award['closed'] as bool,
           ),

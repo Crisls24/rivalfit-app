@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:rivalfit/core/error/failures.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart'
+    show BodyFigure;
 import 'package:rivalfit/features/league/data/datasources/league_supabase_data_source.dart';
 import 'package:rivalfit/features/league/domain/models/league.dart';
 import 'package:rivalfit/features/league/domain/repositories/league_repository.dart';
@@ -106,7 +108,7 @@ class LeagueRepositoryImpl implements LeagueRepository {
       if (found.error != null) {
         return (league: null, error: found.error);
       }
-      if (found.league == null) {
+      if (found.league == null || !await dataSource.join(code)) {
         return (
           league: null,
           error: const NotFoundFailure(
@@ -114,7 +116,6 @@ class LeagueRepositoryImpl implements LeagueRepository {
           ),
         );
       }
-      await dataSource.join(found.league!.id);
       return (league: found.league, error: null);
     } on supabase.PostgrestException catch (e) {
       if (e.code == '23505') {
@@ -209,6 +210,7 @@ LeagueMember _memberFromMap(Map<String, dynamic> row) {
     legReps: (row['leg_reps'] as num?)?.toInt(),
     chestArmReps: (row['chest_arm_reps'] as num?)?.toInt(),
     coreTotal: (row['core_total'] as num?)?.toInt(),
+    figure: BodyFigure.fromStorage(row['body_figure']),
     lastSession: session == null
         ? null
         : (
@@ -216,10 +218,12 @@ LeagueMember _memberFromMap(Map<String, dynamic> row) {
             reps: (session['reps'] as num).toInt(),
             endedAt: DateTime.parse(session['ended_at'] as String),
           ),
-    dailyAward: award == null || (award['reps'] as num) <= 0
+    dailyAward:
+        award == null || ((award['points'] ?? award['reps']) as num) <= 0
         ? null
         : (
             reps: (award['reps'] as num).toInt(),
+            points: (award['points'] as num?)?.toInt(),
             day: DateTime.parse(award['day'] as String),
             closed: award['closed'] as bool,
           ),

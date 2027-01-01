@@ -1,5 +1,8 @@
 import 'dart:typed_data';
 
+import 'package:rivalfit/features/auth/domain/entities/user.dart'
+    show BodyFigure;
+
 /// Liga de hasta [maxMembers] usuarios. La capacidad la valida el trigger
 /// `trg_league_capacity` en el backend (PRD RF-7).
 class League {
@@ -79,6 +82,9 @@ class LeagueMember {
 
   /// Crunch reps plus seconds of plank. Null when the server does not share it.
   final int? coreTotal;
+
+  /// Null when the member has not chosen one or the server does not share it.
+  final BodyFigure? figure;
   final LeagueSession? lastSession;
   final DailyAward? dailyAward;
 
@@ -94,6 +100,7 @@ class LeagueMember {
     this.legReps,
     this.chestArmReps,
     this.coreTotal,
+    this.figure,
     this.lastSession,
     this.dailyAward,
     required this.joinedAt,
@@ -103,7 +110,17 @@ class LeagueMember {
 }
 
 typedef LeagueSession = ({String exercise, int reps, DateTime endedAt});
-typedef DailyAward = ({int reps, DateTime day, bool closed});
+
+/// [points] is null when the server does not send it: each rep was 1 point.
+typedef DailyAward = ({int reps, int? points, DateTime day, bool closed});
+
+extension DailyAwardLabel on DailyAward {
+  String get label => switch (points) {
+    null => '$reps reps confirmadas',
+    1 => '1 punto confirmado',
+    final points => '$points puntos confirmados',
+  };
+}
 
 /// Older rankings return ordered scores without explicit positions.
 int leaguePosition(List<LeagueMember> ranking, int index) =>

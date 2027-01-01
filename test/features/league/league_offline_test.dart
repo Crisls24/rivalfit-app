@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rivalfit/core/error/failures.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart'
+    show BodyFigure;
 import 'package:rivalfit/features/league/data/datasources/league_file_store.dart';
 import 'package:rivalfit/features/league/domain/models/league.dart';
 import 'package:rivalfit/features/league/domain/repositories/league_repository.dart';
@@ -31,12 +33,13 @@ final _friend = LeagueMember(
   legReps: 30,
   chestArmReps: 12,
   coreTotal: 70,
+  figure: BodyFigure.female,
   lastSession: (
     exercise: 'sentadillas',
     reps: 30,
     endedAt: DateTime.utc(2026, 12, 29),
   ),
-  dailyAward: (reps: 30, day: DateTime(2026, 12, 29), closed: true),
+  dailyAward: (reps: 30, points: 75, day: DateTime(2026, 12, 29), closed: true),
   joinedAt: DateTime.utc(2026, 12),
 );
 
@@ -103,6 +106,7 @@ void main() {
     expect(friend.legReps, 30);
     expect(friend.chestArmReps, 12);
     expect(friend.coreTotal, 70);
+    expect(friend.figure, BodyFigure.female);
     expect(friend.lastSession, _friend.lastSession);
     expect(friend.dailyAward, _friend.dailyAward);
     expect(state.refreshError, contains('de hoy a las'));

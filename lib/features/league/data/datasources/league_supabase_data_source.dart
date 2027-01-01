@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Acceso a las tablas de ligas y al bucket 'avatars' de Supabase (PRD RF-7).
-/// Todo funciona bajo la RLS del backend: los miembros solo ven su propia liga
-/// y los usuarios pueden buscar perfiles por alias para invitar. Las fotos de
+/// Todo funciona bajo la RLS del backend: los miembros solo ven su propia liga,
+/// y las demas solo se encuentran con su codigo de invitacion. Las fotos de
 /// liga se suben al mismo bucket de avatares (ya configurado) bajo
 /// `public/<uid>/league_*`, reutilizando su policy de insert autenticado.
 class LeagueSupabaseDataSource {
@@ -38,13 +38,10 @@ class LeagueSupabaseDataSource {
   /// Busca una liga por su codigo de invitacion (6 caracteres, case-insensitive).
   /// Devuelve null si el codigo no existe.
   Future<Map<String, dynamic>?> findByCode(String code) async {
-    final row = await _client
-        .from('leagues')
-        .select('*')
-        .eq('code', code.trim().toUpperCase())
-        .maybeSingle()
+    final rows = await _client
+        .rpc<List<dynamic>>('find_league_by_code_v1', params: {'p_code': code})
         .timeout(_requestTimeout);
-    return row;
+    return rows.firstOrNull as Map<String, dynamic>?;
   }
 
   /// Numero de miembros de una liga (funcion security definer para que el
@@ -60,9 +57,13 @@ class LeagueSupabaseDataSource {
   /// quien se unio primero).
   Future<List<Map<String, dynamic>>> getRanking(String leagueId) async {
     if (const bool.fromEnvironment('LEAGUE_WEEKLY_RANKING_ENABLED')) {
-      // Older deployments lack the newest functions: v3 adds the core total,
-      // and v1 still provides the roster and weekly points.
-      for (final standings in ['league_standings_v3', 'league_standings_v2']) {
+      // Older deployments lack the newest functions: v4 adds the figure, v3 the
+      // core total, and v1 still provides the roster and weekly points.
+      for (final standings in [
+        'league_standings_v4',
+        'league_standings_v3',
+        'league_standings_v2',
+      ]) {
         try {
           final rows = await _client
               .rpc(standings, params: {'p_league': leagueId})
@@ -166,14 +167,14 @@ class LeagueSupabaseDataSource {
     }
   }
 
-  /// Une al usuario autenticado a la liga por su codigo. El user_id lo resuelve
-  /// el trigger `trg_members_set_user`; la capacidad la valida
-  /// `trg_league_capacity` (igual si ya es miembro: unique league_id+user_id).
-  Future<void> join(String leagueId) async {
-    await _client
-        .from('league_members')
-        .insert({'league_id': leagueId})
+  /// Une al usuario autenticado a la liga por su codigo. Devuelve false si el
+  /// codigo ya no existe. La capacidad la valida `trg_league_capacity` (igual
+  /// si ya es miembro: unique league_id+user_id).
+  Future<bool> join(String code) async {
+    final rows = await _client
+        .rpc<List<dynamic>>('join_league_by_code_v1', params: {'p_code': code})
         .timeout(_requestTimeout);
+    return rows.isNotEmpty;
   }
 
   /// Saca al usuario autenticado de la liga (tambien envia la confirmacion para

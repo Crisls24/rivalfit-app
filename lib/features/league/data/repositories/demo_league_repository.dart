@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:rivalfit/core/error/failures.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart'
+    show BodyFigure;
 import 'package:rivalfit/features/league/domain/models/league.dart';
 import 'package:rivalfit/features/league/domain/repositories/league_repository.dart';
 
@@ -50,6 +52,7 @@ class DemoLeagueRepository implements LeagueRepository {
         lastSession: (exercise: 'lagartijas', reps: 24, endedAt: now),
         dailyAward: (
           reps: 42,
+          points: null,
           day: DateTime(now.year, now.month, now.day),
           closed: false,
         ),
@@ -78,6 +81,7 @@ class DemoLeagueRepository implements LeagueRepository {
         userId: 'demo-mari',
         displayName: 'Mari Torres',
         alias: 'maritorres_entrena',
+        figure: BodyFigure.female,
         weeklyPoints: 100,
         position: 2,
         legReps: 35,
@@ -108,6 +112,7 @@ class DemoLeagueRepository implements LeagueRepository {
         userId: 'demo-ana',
         displayName: 'Ana Soto',
         alias: 'anas',
+        figure: BodyFigure.female,
         weeklyPoints: 0,
         position: 5,
         joinedAt: _createdAt.add(const Duration(days: 4)),
