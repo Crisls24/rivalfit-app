@@ -8,6 +8,9 @@ import 'package:rivalfit/core/steps/daily_steps.dart';
 import 'package:rivalfit/core/widgets/sheet_keyboard_inset.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
+import 'package:rivalfit/features/legal/legal_details.dart';
+import 'package:rivalfit/features/legal/legal_permission.dart';
+import 'package:rivalfit/features/legal/presentation/legal_consent.dart';
 import 'package:rivalfit/features/profile/domain/body_limits.dart';
 import 'package:rivalfit/features/profile/presentation/profile_activity.dart';
 import 'package:rivalfit/features/profile/presentation/profile_alias.dart';
@@ -1135,6 +1138,9 @@ class _WeightCard extends ConsumerWidget {
     WeightEntry? current,
   ) async {
     final saveWeight = ref.read(saveWeightEntryProvider);
+    final version = ref.read(legalVersionProvider);
+    final auth = ref.read(authControllerProvider.notifier);
+    final allowed = ref.read(authControllerProvider).user?.healthVersion;
     final saved = await showModalBottomSheet<WeightEntry>(
       context: context,
       useSafeArea: true,
@@ -1145,6 +1151,12 @@ class _WeightCard extends ConsumerWidget {
       builder: (_) => _RecordWeightDialog(
         current: current,
         onSave: (weight) => saveWeight(userId, weight),
+        onAllow: version == null || allowed != null
+            ? null
+            : () => auth.acceptLegal(
+                version,
+                permissions: const {LegalPermission.health},
+              ),
       ),
     );
     if (saved != null &&
@@ -1323,8 +1335,12 @@ class _RecordWeightDialog extends StatefulWidget {
   const _RecordWeightDialog({
     required this.current,
     required this.onSave,
+    this.onAllow,
   });
   final WeightEntry? current;
+
+  /// Saves the permission to keep the weight. Null if it is not needed.
+  final Future<bool> Function()? onAllow;
   final Future<WeightEntry> Function(double weight) onSave;
 
   @override
@@ -1334,6 +1350,7 @@ class _RecordWeightDialog extends StatefulWidget {
 class _RecordWeightDialogState extends State<_RecordWeightDialog> {
   final _input = TextEditingController();
   String? _error;
+  var _allowed = false;
   var _saving = false;
 
   Future<void> _save() async {
@@ -1343,11 +1360,25 @@ class _RecordWeightDialogState extends State<_RecordWeightDialog> {
       setState(() => _error = BodyLimits.weightError);
       return;
     }
+    final onAllow = widget.onAllow;
+    if (onAllow != null && !_allowed) {
+      setState(() => _error = 'Marca la casilla para guardar tu peso.');
+      return;
+    }
     setState(() {
       _error = null;
       _saving = true;
     });
     try {
+      if (onAllow != null && !await onAllow()) {
+        if (mounted) {
+          setState(() {
+            _error = 'No pudimos guardar tu permiso. Revisa tu conexión.';
+            _saving = false;
+          });
+        }
+        return;
+      }
       final saved = await widget.onSave(weight);
       if (mounted) Navigator.pop(context, saved);
     } on StateError {
@@ -1499,6 +1530,19 @@ class _RecordWeightDialogState extends State<_RecordWeightDialog> {
                         : 'Guardamos un peso por día.',
                     style: _muted,
                   ),
+                  if (widget.onAllow != null) ...[
+                    const SizedBox(height: 8),
+                    LegalConsent(
+                      permission: LegalPermission.health,
+                      accepted: _allowed,
+                      onChanged: _saving
+                          ? null
+                          : (value) => setState(() {
+                              _allowed = value;
+                              _error = null;
+                            }),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   FilledButton(
                     onPressed: _saving ? null : _save,

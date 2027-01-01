@@ -8,6 +8,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
+import 'package:rivalfit/features/legal/legal_details.dart';
+import 'package:rivalfit/features/legal/legal_permission.dart';
 
 import '../../domain/body_limits.dart';
 import '../profile_alias.dart';
@@ -42,6 +44,7 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
   final _ageFocusNode = FocusNode();
   bool _ageFocused = false;
   FigureChoice? _figure;
+  bool _healthAllowed = false;
 
   int _step = 1;
   final _weightController = TextEditingController();
@@ -110,11 +113,8 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
     return name.isNotEmpty && name.length <= 25;
   }
 
-  int? get _age => int.tryParse(_ageController.text.trim());
-  bool get _hasValidAge {
-    final age = _age;
-    return age != null && age >= 13 && age <= 120;
-  }
+  int? get _age => BodyLimits.parseAge(_ageController.text);
+  bool get _hasValidAge => _age != null;
 
   String get _alias => normalizeProfileAlias(
     _aliasController.text.isEmpty
@@ -132,7 +132,12 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
       _aliasFormatError == null &&
       _aliasAvailability == AliasAvailability.available;
 
+  bool get _hasMeasures =>
+      _weightController.text.trim().isNotEmpty ||
+      _heightController.text.trim().isNotEmpty;
+
   bool get _measuresValid =>
+      (!_hasMeasures || _healthAllowed) &&
       BodyLimits.optionalWeightError(_weightController.text) == null &&
       BodyLimits.optionalHeightError(_heightController.text) == null;
 
@@ -236,6 +241,23 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
     final height = omitMeasures
         ? null
         : BodyLimits.parseHeight(_heightController.text);
+    final version = ref.read(legalVersionProvider);
+    // The permission is on record before the data it allows.
+    if (version != null && (weight != null || height != null)) {
+      final saved = await notifier.acceptLegal(
+        version,
+        permissions: const {LegalPermission.health},
+      );
+      if (!mounted) return;
+      if (!saved) {
+        setState(() => _saving = false);
+        _showSnack(
+          'No se pudo guardar tu permiso. Inténtalo de nuevo.',
+          bg: AppColors.danger,
+        );
+        return;
+      }
+    }
     if (weight != null) {
       try {
         if (userId == null) throw StateError('Sin sesión activa');
@@ -447,6 +469,9 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
       weightController: _weightController,
       heightController: _heightController,
       enabled: !_saving,
+      healthAllowed: _healthAllowed,
+      permissionMissing: _hasMeasures && !_healthAllowed,
+      onHealthChanged: (value) => setState(() => _healthAllowed = value),
       fitnessLevel: _fitnessLevel,
       onMeasuresChanged: () => setState(() {}),
       onFitnessLevelChanged: (level) {
@@ -498,7 +523,7 @@ class _CompleteProfilePageState extends ConsumerState<CompleteProfilePage> {
       );
     }
     return VoltButton(
-      text: 'Entrar a RivalFit',
+      text: 'Entrar a Retaly',
       backgroundColor: AppColors.carbon,
       textColor: Colors.white,
       icon: Icons.arrow_forward_rounded,

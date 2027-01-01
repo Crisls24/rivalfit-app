@@ -5,12 +5,12 @@ abstract final class BodyLimits {
   static const maxWeightKg = 300.0;
   static const minHeightCm = 100;
   static const maxHeightCm = 250;
-  static const minAge = 13;
+  static const minAge = 18;
   static const maxAge = 120;
 
   static const weightError = 'Escribe un peso entre 30 y 300 kg.';
   static const heightError = 'Escribe una estatura entre 100 y 250 cm.';
-  static const ageError = 'Escribe una edad entre 13 y 120 años.';
+  static const ageError = 'Escribe una edad entre $minAge y $maxAge años.';
 
   /// Null when the text is not a weight inside the range.
   static double? parseWeight(String text) {

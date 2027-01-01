@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
+import 'package:rivalfit/features/legal/legal_permission.dart';
+import 'package:rivalfit/features/legal/presentation/legal_consent.dart';
 
 import '../../domain/body_limits.dart';
 
@@ -14,6 +16,9 @@ class MetricsStep extends StatelessWidget {
   final TextEditingController weightController;
   final TextEditingController heightController;
   final bool enabled;
+  final bool healthAllowed;
+  final bool permissionMissing;
+  final ValueChanged<bool> onHealthChanged;
   final FitnessLevel fitnessLevel;
   final VoidCallback onMeasuresChanged;
   final ValueChanged<FitnessLevel> onFitnessLevelChanged;
@@ -23,6 +28,9 @@ class MetricsStep extends StatelessWidget {
     required this.weightController,
     required this.heightController,
     this.enabled = true,
+    required this.healthAllowed,
+    required this.permissionMissing,
+    required this.onHealthChanged,
     required this.fitnessLevel,
     required this.onMeasuresChanged,
     required this.onFitnessLevelChanged,
@@ -67,6 +75,20 @@ class MetricsStep extends StatelessWidget {
             .animate(delay: 50.ms)
             .fadeIn(duration: 260.ms, curve: Curves.easeOut)
             .slideY(begin: 0.04, end: 0, duration: 280.ms),
+        const SizedBox(height: 8),
+        LegalConsent(
+          permission: LegalPermission.health,
+          accepted: healthAllowed,
+          onChanged: enabled ? onHealthChanged : null,
+        ),
+        if (permissionMissing)
+          const Padding(
+            padding: EdgeInsets.only(left: 48, top: 4),
+            child: Text(
+              'Marca la casilla para guardar tus medidas, o bórralas.',
+              style: TextStyle(color: AppColors.danger, fontSize: 12),
+            ),
+          ),
         const SizedBox(height: 18),
         const Text(
           'Experiencia al entrenar',

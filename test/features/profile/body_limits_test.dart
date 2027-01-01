@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
 import 'package:rivalfit/features/profile/domain/body_limits.dart';
@@ -29,16 +30,21 @@ void main() {
     addTearDown(weight.dispose);
     addTearDown(height.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: StatefulBuilder(
-              builder: (context, setState) => MetricsStep(
-                weightController: weight,
-                heightController: height,
-                fitnessLevel: FitnessLevel.beginner,
-                onMeasuresChanged: () => setState(() {}),
-                onFitnessLevelChanged: (_) {},
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: StatefulBuilder(
+                builder: (context, setState) => MetricsStep(
+                  weightController: weight,
+                  heightController: height,
+                  healthAllowed: true,
+                  permissionMissing: false,
+                  onHealthChanged: (_) {},
+                  fitnessLevel: FitnessLevel.beginner,
+                  onMeasuresChanged: () => setState(() {}),
+                  onFitnessLevelChanged: (_) {},
+                ),
               ),
             ),
           ),

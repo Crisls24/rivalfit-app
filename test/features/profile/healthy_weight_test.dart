@@ -182,7 +182,7 @@ void main() {
     );
   });
 
-  testWidgets('the age can be corrected and rejects children under 13', (
+  testWidgets('the age can be corrected and rejects minors', (
     tester,
   ) async {
     final repo = _AuthRepository();
@@ -212,10 +212,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField), '12');
+    await tester.enterText(find.byType(TextFormField), '17');
     await tester.tap(find.text('Guardar cambios'));
     await tester.pumpAndSettle();
-    expect(find.text('Escribe una edad entre 13 y 120 años.'), findsOneWidget);
+    expect(find.text('Escribe una edad entre 18 y 120 años.'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField), '18');
     await tester.tap(find.text('Guardar cambios'));
     await tester.pumpAndSettle();

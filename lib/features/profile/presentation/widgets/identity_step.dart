@@ -7,6 +7,7 @@ import 'package:rivalfit/features/auth/domain/entities/user.dart'
 import 'package:rivalfit/features/home/presentation/widgets/body_figure_sheet.dart'
     show figureAudience;
 
+import '../../domain/body_limits.dart';
 import '../profile_alias.dart';
 import 'avatar_selector.dart';
 
@@ -613,7 +614,9 @@ class _AgeField extends StatelessWidget {
 
     return _CompactField(
       label: 'EDAD',
-      trailing: error ? 'Ingresa 13+' : 'Requerido (13+) • Privado',
+      trailing: error
+          ? 'Ingresa ${BodyLimits.minAge}+'
+          : 'Requerido (${BodyLimits.minAge}+) • Privado',
       trailingColor: error ? AppColors.danger : null,
       focused: focused,
       error: error,

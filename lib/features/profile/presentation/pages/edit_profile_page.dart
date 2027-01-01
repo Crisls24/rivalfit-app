@@ -4,6 +4,9 @@ import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:rivalfit/app/widgets/app_card.dart';
 import 'package:rivalfit/features/auth/domain/entities/user.dart';
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
+import 'package:rivalfit/features/legal/legal_details.dart';
+import 'package:rivalfit/features/legal/legal_permission.dart';
+import 'package:rivalfit/features/legal/presentation/legal_consent.dart';
 
 import '../../domain/body_limits.dart';
 import '../profile_alias.dart';
@@ -45,6 +48,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   );
   late FitnessLevel _fitnessLevel =
       widget.user.fitnessLevel ?? FitnessLevel.beginner;
+  bool _allowed = false;
   bool _busy = false;
   String? _error;
 
@@ -56,6 +60,12 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     super.dispose();
   }
 
+  /// The height needs a permission that is not on record yet.
+  bool get _needsPermission =>
+      widget.section == ProfileEditSection.height &&
+      ref.read(legalVersionProvider) != null &&
+      ref.read(authControllerProvider).user?.healthVersion == null;
+
   Future<void> _save() async {
     if (_busy || !_form.currentState!.validate()) return;
     final user = ref.read(authControllerProvider).user;
@@ -65,6 +75,11 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
       );
       return;
     }
+    final needsPermission = _needsPermission;
+    if (needsPermission && !_allowed) {
+      setState(() => _error = 'Marca la casilla para guardar.');
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
@@ -72,6 +87,18 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     });
     final controller = ref.read(authControllerProvider.notifier);
     try {
+      if (needsPermission &&
+          !await controller.acceptLegal(
+            ref.read(legalVersionProvider)!,
+            permissions: const {LegalPermission.health},
+          )) {
+        if (mounted) {
+          setState(
+            () => _error = 'No se pudo guardar tu permiso. Inténtalo de nuevo.',
+          );
+        }
+        return;
+      }
       final saved = await controller.saveProfileSettings(
         displayName: user.displayName,
         alias: widget.section == ProfileEditSection.alias
@@ -191,6 +218,17 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                                     BodyLimits.parseHeight(value ?? '') == null
                                     ? BodyLimits.heightError
                                     : null,
+                              ),
+                            ],
+                            if (_needsPermission) ...[
+                              const SizedBox(height: 12),
+                              LegalConsent(
+                                permission: LegalPermission.health,
+                                accepted: _allowed,
+                                onChanged: _busy
+                                    ? null
+                                    : (value) =>
+                                          setState(() => _allowed = value),
                               ),
                             ],
                           ],
