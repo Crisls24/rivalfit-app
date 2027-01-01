@@ -46,6 +46,7 @@ app.*.map.json
 # === RivalFit: sensitive / non-app files ===
 
 # Local secrets and credentials
+/legal_details.json
 .env
 .env.*
 !.env.example
