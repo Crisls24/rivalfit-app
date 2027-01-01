@@ -3,10 +3,21 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart';
+import 'package:rivalfit/features/auth/domain/repositories/auth_repository.dart';
+import 'package:rivalfit/features/auth/presentation/controllers/auth_providers.dart';
 import 'package:rivalfit/features/home/presentation/tabs/progress_view.dart';
 import 'package:rivalfit/features/home/presentation/training_progress.dart';
 import 'package:rivalfit/features/home/presentation/widgets/muscle_map_card.dart';
 import 'package:rivalfit/features/home/presentation/rank_tiers.dart';
+
+class _SignedOut extends Fake implements AuthRepository {
+  @override
+  User? get currentUserSnapshot => null;
+
+  @override
+  Stream<User?> get onAuthStateChange => const Stream.empty();
+}
 
 Future<void> _openProgress(
   WidgetTester tester,
@@ -17,7 +28,10 @@ Future<void> _openProgress(
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [trainingProgressProvider.overrideWithValue(state)],
+      overrides: [
+        trainingProgressProvider.overrideWithValue(state),
+        authRepositoryProvider.overrideWithValue(_SignedOut()),
+      ],
       child: MaterialApp(
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
@@ -58,7 +72,10 @@ void main() {
       expect(File(tier.asset).existsSync(), isTrue, reason: tier.asset);
     }
     for (final tier in muscleRanks.skip(1)) {
-      expect(File(tier.bodyAsset).existsSync(), isTrue, reason: tier.bodyAsset);
+      for (final figure in BodyFigure.values) {
+        final asset = tier.bodyAsset(figure);
+        expect(File(asset).existsSync(), isTrue, reason: asset);
+      }
     }
   });
 

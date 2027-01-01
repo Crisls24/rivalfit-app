@@ -10,6 +10,7 @@ import 'package:rivalfit/features/auth/domain/entities/user.dart'
 import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:rivalfit/features/exercise/data/datasources/training_session_file_store.dart';
 import 'package:rivalfit/features/exercise/presentation/controllers/training_storage_providers.dart';
+import 'package:rivalfit/features/home/presentation/widgets/body_figure_sheet.dart';
 import 'package:rivalfit/features/league/presentation/controllers/league_providers.dart';
 import 'package:rivalfit/features/profile/data/weight_file_store.dart';
 import 'package:rivalfit/features/profile/presentation/pages/edit_profile_page.dart';
@@ -139,10 +140,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         final root = await getApplicationDocumentsDirectory();
         final store = activeStore?.ownerId == owner
             ? activeStore!
-            : TrainingSessionFileStore(
-                root: root,
-                ownerId: owner,
-              );
+            : TrainingSessionFileStore(root: root, ownerId: owner);
         await store.clear();
         await WeightFileStore(root: root, ownerId: owner).clear();
         await leagueStore?.clear(owner);
@@ -242,6 +240,16 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                     ),
                     ListTile(
                       enabled: !_busy,
+                      leading: const Icon(Icons.accessibility_new_rounded),
+                      title: const Text('Figura del mapa muscular'),
+                      subtitle: Text(
+                        user.figureChoice?.label ?? 'Elegir figura',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => showBodyFigureSheet(context),
+                    ),
+                    ListTile(
+                      enabled: !_busy,
                       leading: const Icon(Icons.straighten_rounded),
                       title: const Text('Estatura'),
                       subtitle: Text(
@@ -255,6 +263,25 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                           builder: (_) => EditProfilePage(
                             user: user,
                             section: ProfileEditSection.height,
+                          ),
+                        ),
+                      ),
+                    ),
+                    ListTile(
+                      enabled: !_busy,
+                      leading: const Icon(Icons.cake_outlined),
+                      title: const Text('Edad'),
+                      subtitle: Text(
+                        user.ageYears == null
+                            ? 'Agregar edad'
+                            : '${user.ageYears} años',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => EditProfilePage(
+                            user: user,
+                            section: ProfileEditSection.age,
                           ),
                         ),
                       ),

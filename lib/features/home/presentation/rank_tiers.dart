@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart'
+    show BodyFigure;
 
 /// One step of a rank ladder: where it starts, its emblem and its colors.
 class RankTier {
@@ -24,8 +26,13 @@ class RankTier {
 
   /// The whole body in this rank's material. Only muscle ranks above the
   /// first one have it.
-  String get bodyAsset =>
-      'assets/ranks/${_art.replaceFirst('musculo_', 'cuerpo_')}.webp';
+  String bodyAsset(BodyFigure figure) {
+    final prefix = switch (figure) {
+      BodyFigure.male => 'cuerpo_',
+      BodyFigure.female => 'cuerpo_mujer_',
+    };
+    return 'assets/ranks/${_art.replaceFirst('musculo_', prefix)}.webp';
+  }
 }
 
 /// Global ladder: warriors and beasts, earned with every confirmed rep.

@@ -5,12 +5,17 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart'
+    show BodyFigure;
 import 'package:rivalfit/features/exercise/domain/models/exercise.dart';
 import 'package:rivalfit/features/home/presentation/rank_tiers.dart';
 import 'package:rivalfit/features/home/presentation/widgets/ranks_sheet.dart';
 
 const _artSize = Size(1024, 1536);
-const _bodyAsset = 'assets/progress/muscle-body.png';
+String _bodyAsset(BodyFigure figure) => switch (figure) {
+  BodyFigure.male => 'assets/progress/muscle-body.png',
+  BodyFigure.female => 'assets/progress/muscle-body-female.webp',
+};
 
 /// Core work saved on this phone. It is not confirmed by the server.
 typedef CoreActivity = ({int reps, int plankSeconds});
@@ -26,9 +31,13 @@ class MuscleMapCard extends StatefulWidget {
   /// Reps plus seconds, for a member whose split is not shared.
   final int? coreTotal;
   final MuscleGroup initialGroup;
+  final BodyFigure figure;
 
   /// Opens the rank list. Left out when the map shows another member.
   final void Function(MuscleGroup group, int reps)? onRankTap;
+
+  /// Opens the choice of figure. Left out once answered and for other members.
+  final VoidCallback? onFigureTap;
   const MuscleMapCard({
     super.key,
     this.legReps = 0,
@@ -36,7 +45,9 @@ class MuscleMapCard extends StatefulWidget {
     this.core,
     this.coreTotal,
     this.initialGroup = MuscleGroup.legs,
+    this.figure = BodyFigure.male,
     this.onRankTap,
+    this.onFigureTap,
   });
 
   @override
@@ -87,13 +98,28 @@ class _MuscleMapCardState extends State<MuscleMapCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Mapa muscular',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-              ),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text(
+                  'Mapa muscular',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                if (widget.onFigureTap case final onFigureTap?)
+                  TextButton.icon(
+                    onPressed: onFigureTap,
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.volt,
+                    ),
+                    icon: const Icon(Icons.accessibility_new_rounded, size: 18),
+                    label: const Text('Elige tu figura'),
+                  ),
+              ],
             ),
             Wrap(
               alignment: WrapAlignment.start,
@@ -106,7 +132,8 @@ class _MuscleMapCardState extends State<MuscleMapCard> {
                     onSelected: (_) => _select(group),
                     showCheckmark: false,
                     visualDensity: VisualDensity.compact,
-                    selectedColor: AppColors.volt.withValues(alpha: 0.09),
+                    // Opaque: a light page must not show through the chip.
+                    selectedColor: const Color(0xFF2A3019),
                     backgroundColor: AppColors.glowNeutral,
                     side: BorderSide(
                       color: group == _selected
@@ -137,13 +164,16 @@ class _MuscleMapCardState extends State<MuscleMapCard> {
                               size.width *
                               _artSize.width;
                           for (final group in _groups) {
-                            if (_bodyRegions[group]!.contains(position)) {
+                            if (_regionsOf(
+                              widget.figure,
+                            )[group]!.contains(position)) {
                               _select(group);
                               break;
                             }
                           }
                         },
                         child: MuscleBodyMap(
+                          figure: widget.figure,
                           legReps: widget.legReps,
                           chestArmReps: widget.chestArmReps,
                           coreReps: coreTotal ?? 0,
@@ -188,9 +218,11 @@ class MuscleBodyMap extends StatelessWidget {
     required this.legReps,
     required this.chestArmReps,
     this.coreReps = 0,
+    this.figure = BodyFigure.male,
     this.selected,
     this.animated = false,
   });
+  final BodyFigure figure;
   final int legReps;
   final int chestArmReps;
   final int coreReps;
@@ -204,6 +236,7 @@ class MuscleBodyMap extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         _MuscleBody(
+          figure: figure,
           levels: (
             legs: MuscleRank(legReps).level,
             core: MuscleRank(coreReps).level,
@@ -212,7 +245,8 @@ class MuscleBodyMap extends StatelessWidget {
           selected: selected,
           animated: animated,
         ),
-        if (selected != null) CustomPaint(painter: _MuscleOutline(selected!)),
+        if (selected != null)
+          CustomPaint(painter: _MuscleOutline(figure, selected!)),
       ],
     ),
   );
@@ -242,10 +276,12 @@ extension on _Levels {
 /// then; between passes nothing is redrawn.
 class _MuscleBody extends StatefulWidget {
   const _MuscleBody({
+    required this.figure,
     required this.levels,
     required this.selected,
     required this.animated,
   });
+  final BodyFigure figure;
   final _Levels levels;
   final MuscleGroup? selected;
   final bool animated;
@@ -280,7 +316,9 @@ class _MuscleBodyState extends State<_MuscleBody>
   @override
   void didUpdateWidget(_MuscleBody old) {
     super.didUpdateWidget(old);
-    if (old.levels != widget.levels) _pixelWidth = null;
+    if (old.levels != widget.levels || old.figure != widget.figure) {
+      _pixelWidth = null;
+    }
     _updateShine();
     if (_canShine && old.selected != widget.selected) _startShine();
   }
@@ -333,9 +371,9 @@ class _MuscleBodyState extends State<_MuscleBody>
       final old = Map.of(_art);
       _art.clear();
       for (final asset in {
-        _bodyAsset,
+        _bodyAsset(widget.figure),
         for (final (_, level) in widget.levels.trained)
-          muscleRanks[level].bodyAsset,
+          muscleRanks[level].bodyAsset(widget.figure),
       }) {
         _art[asset] = _LoadedArt(
           ResizeImage(
@@ -383,12 +421,19 @@ class _MuscleBodyState extends State<_MuscleBody>
           fit: StackFit.expand,
           children: [
             RepaintBoundary(
-              child: CustomPaint(painter: _BodyPainter(images, widget.levels)),
+              child: CustomPaint(
+                painter: _BodyPainter(images, widget.figure, widget.levels),
+              ),
             ),
             if (widget.animated)
               RepaintBoundary(
                 child: CustomPaint(
-                  painter: _ShinePainter(images, widget.levels, _shine),
+                  painter: _ShinePainter(
+                    images,
+                    widget.figure,
+                    widget.levels,
+                    _shine,
+                  ),
                 ),
               ),
           ],
@@ -446,20 +491,21 @@ void _paintArt(Canvas canvas, ui.Image image, Size size, Paint paint) =>
     );
 
 class _BodyPainter extends CustomPainter {
-  const _BodyPainter(this.images, this.levels);
+  const _BodyPainter(this.images, this.figure, this.levels);
   final Map<String, ui.Image> images;
+  final BodyFigure figure;
   final _Levels levels;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final body = images[_bodyAsset];
+    final body = images[_bodyAsset(figure)];
     if (body == null) return;
     _paintArt(canvas, body, size, Paint());
     for (final (group, level) in levels.trained) {
       final tier = muscleRanks[level];
-      final image = images[tier.bodyAsset];
+      final image = images[tier.bodyAsset(figure)];
       if (image == null) continue;
-      final region = _scaledRegion(group, size);
+      final region = _scaledRegion(figure, group, size);
       if (_glows(level)) _paintGlow(canvas, region, size, tier.accent, 1);
       canvas.save();
       canvas.clipPath(region);
@@ -470,14 +516,17 @@ class _BodyPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BodyPainter old) =>
-      levels != old.levels || !mapEquals(images, old.images);
+      figure != old.figure ||
+      levels != old.levels ||
+      !mapEquals(images, old.images);
 }
 
 /// The light crossing the body. Glowing ranks also flare up with it.
 class _ShinePainter extends CustomPainter {
-  _ShinePainter(this.images, this.levels, this.progress)
+  _ShinePainter(this.images, this.figure, this.levels, this.progress)
     : super(repaint: progress);
   final Map<String, ui.Image> images;
+  final BodyFigure figure;
   final _Levels levels;
   final Animation<double> progress;
 
@@ -491,8 +540,8 @@ class _ShinePainter extends CustomPainter {
         -band + (size.height + band * 2) * Curves.easeInOut.transform(t);
     for (final (group, level) in levels.trained) {
       final tier = muscleRanks[level];
-      final region = _scaledRegion(group, size);
-      final image = images[tier.bodyAsset];
+      final region = _scaledRegion(figure, group, size);
+      final image = images[tier.bodyAsset(figure)];
       if (_glows(level)) {
         _paintGlow(canvas, region, size, tier.accent, flare * 0.8);
       }
@@ -529,7 +578,9 @@ class _ShinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ShinePainter old) =>
-      levels != old.levels || !mapEquals(images, old.images);
+      figure != old.figure ||
+      levels != old.levels ||
+      !mapEquals(images, old.images);
 }
 
 class _MuscleDetail extends StatelessWidget {
@@ -643,12 +694,13 @@ class _MuscleDetail extends StatelessWidget {
 }
 
 class _MuscleOutline extends CustomPainter {
-  const _MuscleOutline(this.group);
+  const _MuscleOutline(this.figure, this.group);
+  final BodyFigure figure;
   final MuscleGroup group;
 
   @override
   void paint(Canvas canvas, Size size) => canvas.drawPath(
-    _scaledRegion(group, size),
+    _scaledRegion(figure, group, size),
     Paint()
       ..style = PaintingStyle.stroke
       ..strokeJoin = StrokeJoin.round
@@ -657,19 +709,25 @@ class _MuscleOutline extends CustomPainter {
   );
 
   @override
-  bool shouldRepaint(_MuscleOutline old) => group != old.group;
+  bool shouldRepaint(_MuscleOutline old) =>
+      figure != old.figure || group != old.group;
 }
 
-Path _scaledRegion(MuscleGroup group, Size size) {
+Path _scaledRegion(BodyFigure figure, MuscleGroup group, Size size) {
   final scale = size.width / _artSize.width;
-  return _bodyRegions[group]!.transform(
-    (Matrix4.diagonal3Values(scale, scale, 1)).storage,
-  );
+  return _regionsOf(
+    figure,
+  )[group]!.transform((Matrix4.diagonal3Values(scale, scale, 1)).storage);
 }
 
 // Coordinates follow the source image. The same paths drive clipping, the
 // selection outline and hit testing.
-final _bodyRegions = {
+Map<MuscleGroup, Path> _regionsOf(BodyFigure figure) => switch (figure) {
+  BodyFigure.male => _maleRegions,
+  BodyFigure.female => _femaleRegions,
+};
+
+final _maleRegions = {
   MuscleGroup.legs: _bilateral(
     Path()
       ..moveTo(357, 771)
@@ -707,6 +765,53 @@ final _bodyRegions = {
       ..cubicTo(323, 532, 356, 500, 362, 426)
       ..quadraticBezierTo(365, 409, 380, 429)
       ..cubicTo(421, 452, 474, 443, 512, 426)
+      ..close(),
+  ),
+};
+
+// The sports top is left unpainted: the group shows above and beside it.
+final _femaleRegions = {
+  MuscleGroup.legs: _bilateral(
+    Path()
+      ..moveTo(342, 773)
+      ..cubicTo(383, 780, 460, 826, 504, 861)
+      ..cubicTo(487, 927, 469, 974, 460, 1017)
+      ..cubicTo(453, 1050, 447, 1076, 438, 1097)
+      ..cubicTo(445, 1144, 457, 1195, 425, 1243)
+      ..cubicTo(415, 1285, 408, 1337, 407, 1367)
+      ..quadraticBezierTo(385, 1360, 365, 1366)
+      ..cubicTo(369, 1300, 354, 1233, 350, 1181)
+      ..cubicTo(342, 1127, 363, 1096, 371, 1068)
+      ..cubicTo(364, 1031, 372, 1016, 361, 990)
+      ..cubicTo(330, 926, 331, 853, 342, 773)
+      ..close(),
+  ),
+  MuscleGroup.core: Path()
+    ..moveTo(405, 490)
+    ..quadraticBezierTo(455, 498, 512, 499)
+    ..quadraticBezierTo(569, 498, 619, 490)
+    ..cubicTo(611, 520, 604, 550, 606, 578)
+    ..quadraticBezierTo(622, 611, 624, 636)
+    ..cubicTo(569, 671, 455, 671, 400, 636)
+    ..quadraticBezierTo(402, 611, 418, 578)
+    ..cubicTo(420, 550, 413, 520, 405, 490)
+    ..close(),
+  MuscleGroup.chestArms: _bilateral(
+    Path()
+      ..moveTo(412, 307)
+      ..cubicTo(368, 282, 323, 326, 331, 417)
+      ..cubicTo(314, 451, 315, 491, 302, 526)
+      ..cubicTo(257, 566, 255, 659, 215, 728)
+      ..quadraticBezierTo(231, 729, 249, 746)
+      ..cubicTo(273, 688, 313, 650, 328, 590)
+      ..cubicTo(340, 532, 363, 500, 377, 431)
+      ..lineTo(380, 414)
+      ..cubicTo(391, 383, 402, 345, 412, 307)
+      ..close()
+      ..moveTo(512, 322)
+      ..cubicTo(492, 294, 468, 304, 446, 306)
+      ..cubicTo(447, 326, 455, 346, 478, 368)
+      ..quadraticBezierTo(495, 376, 512, 376)
       ..close(),
   ),
 };

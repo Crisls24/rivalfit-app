@@ -59,6 +59,7 @@ flutter:
     - assets/videos/Onboarding_3.mp4
     - assets/icons/
     - assets/progress/muscle-body.png
+    - assets/progress/muscle-body-female.webp
     - assets/ranks/
     - assets/training/full-body.webp
 

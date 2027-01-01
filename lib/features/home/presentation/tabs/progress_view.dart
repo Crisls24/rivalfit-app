@@ -7,6 +7,9 @@ import '../../../exercise/presentation/controllers/training_storage_providers.da
 
 import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:rivalfit/app/widgets/app_card.dart';
+import 'package:rivalfit/features/auth/domain/entities/user.dart';
+import 'package:rivalfit/features/auth/presentation/controllers/auth_controller.dart';
+import 'package:rivalfit/features/home/presentation/widgets/body_figure_sheet.dart';
 import 'package:rivalfit/features/home/presentation/widgets/muscle_map_card.dart';
 import 'package:rivalfit/features/home/presentation/widgets/progress_emblem.dart';
 import 'package:rivalfit/features/home/presentation/widgets/ranks_sheet.dart';
@@ -20,6 +23,12 @@ class ProgressView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(trainingProgressProvider);
     final progress = state.valueOrNull ?? const TrainingProgress(0, 0);
+    final user = ref.watch(
+      authControllerProvider.select(
+        (auth) =>
+            (signedIn: auth.user != null, figure: auth.user?.figureChoice),
+      ),
+    );
     return SafeArea(
       bottom: false,
       child: SingleChildScrollView(
@@ -59,6 +68,12 @@ class ProgressView extends ConsumerWidget {
                 '${progress.pendingReps} repeticiones pendientes de sincronizar',
               ),
             MuscleMapCard(
+              figure: user.figure?.figure ?? BodyFigure.male,
+              // New accounts answer while signing up. Older ones are asked
+              // here until they do; after that it lives in Ajustes.
+              onFigureTap: user.signedIn && user.figure == null
+                  ? () => showBodyFigureSheet(context)
+                  : null,
               legReps: progress.legReps,
               chestArmReps: progress.chestArmReps,
               core: (
