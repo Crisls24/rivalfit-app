@@ -83,8 +83,8 @@ void main() {
           fileName: 'liga.png',
         ),
       ).thenAnswer((_) async => null);
-      when(repository.getMyLeague)
-          .thenAnswer((_) async => (league: league, error: null));
+      when(repository.getMyLeagues)
+          .thenAnswer((_) async => (leagues: [league], error: null));
       await controller.retryPhoto();
       expect(state.photoError, isNull);
       verify(
@@ -103,8 +103,8 @@ void main() {
     addTearDown(controller.dispose);
     late LeagueState state;
     controller.addListener((value) => state = value);
-    when(repository.getMyLeague)
-        .thenAnswer((_) async => (league: league, error: null));
+    when(repository.getMyLeagues)
+        .thenAnswer((_) async => (leagues: [league], error: null));
     final stale = Completer<({List<LeagueMember> items, Failure? error})>();
     final fresh = Completer<({List<LeagueMember> items, Failure? error})>();
     final requested = Completer<void>();

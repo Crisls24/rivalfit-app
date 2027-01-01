@@ -12,12 +12,13 @@ import 'package:rivalfit/features/league/presentation/widgets/league_card.dart';
 import 'package:rivalfit/features/league/presentation/widgets/league_dialogs.dart';
 import 'package:rivalfit/features/league/presentation/widgets/league_state_views.dart';
 import 'package:rivalfit/features/league/presentation/widgets/league_tabs.dart';
+import 'package:rivalfit/features/league/presentation/widgets/my_leagues_sheet.dart';
 
-/// Acceso a la liga del usuario o a los flujos de creación e invitación.
+/// Acceso a las ligas del usuario o a los flujos de creación e invitación.
 class LeagueView extends ConsumerStatefulWidget {
   const LeagueView({super.key, this.myLeagueRequests = 0});
 
-  /// Each increase shows "Mi liga", even if "Global" was open before.
+  /// Each increase shows "Mis ligas", even if "Global" was open before.
   final int myLeagueRequests;
 
   @override
@@ -106,7 +107,7 @@ class _LeagueViewState extends ConsumerState<LeagueView> {
   Widget _buildMyLeague() {
     final state = ref.watch(leagueControllerProvider);
     if (state.status == LeagueStatus.loaded && state.league != null) {
-      return JoinedLeagueView(state: state);
+      return JoinedLeagueView(state: state, onSwitch: _openMyLeagues);
     }
 
     return SafeArea(
@@ -155,6 +156,16 @@ class _LeagueViewState extends ConsumerState<LeagueView> {
           ],
         ),
       ),
+    );
+  }
+
+  void _openMyLeagues() {
+    // The other leagues may have moved since they were loaded.
+    ref.read(leagueControllerProvider.notifier).load();
+    showMyLeaguesSheet(
+      context,
+      onCreate: _openCreateDialog,
+      onJoin: _openJoinDialog,
     );
   }
 

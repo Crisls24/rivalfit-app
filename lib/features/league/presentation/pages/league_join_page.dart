@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
 import 'package:rivalfit/core/error/failures.dart';
 import 'package:rivalfit/features/league/domain/models/league.dart';
+import 'package:rivalfit/features/league/presentation/controllers/league_controller.dart';
 import 'package:rivalfit/features/league/presentation/controllers/league_providers.dart';
 import 'package:rivalfit/features/league/presentation/widgets/league_emblem_icon.dart';
 
@@ -21,7 +22,7 @@ class LeagueJoinPage extends ConsumerStatefulWidget {
 
 class _LeagueJoinPageState extends ConsumerState<LeagueJoinPage> {
   League? _league;
-  bool? _alreadyMember;
+  List<League>? _myLeagues;
   String? _error;
   String? _joinError;
   bool _invalidCode = false;
@@ -37,26 +38,25 @@ class _LeagueJoinPageState extends ConsumerState<LeagueJoinPage> {
     if (!mounted) return;
     setState(() => _error = null);
     final repo = ref.read(leagueRepositoryProvider);
-    final myLeague = await repo.getMyLeague();
+    final mine = await repo.getMyLeagues();
     final found = await repo.findByCode(widget.code);
     if (!mounted) return;
 
-    if (found.league == null || found.error != null || myLeague.error != null) {
+    if (found.league == null || found.error != null || mine.error != null) {
       setState(() {
         _invalidCode =
             found.error is NotFoundFailure ||
             (found.league == null && found.error == null);
         _error =
             found.error?.message ??
-            myLeague.error?.message ??
+            mine.error?.message ??
             'No encontramos una liga con ese código.';
       });
       return;
     }
     setState(() {
       _league = found.league;
-      _alreadyMember =
-          myLeague.league != null && myLeague.league!.id == found.league?.id;
+      _myLeagues = mine.leagues;
     });
   }
 
@@ -114,7 +114,7 @@ class _LeagueJoinPageState extends ConsumerState<LeagueJoinPage> {
               }
             : _load,
       );
-    } else if (_league == null || _alreadyMember == null) {
+    } else if (_league == null || _myLeagues == null) {
       body = const Center(
         child: CircularProgressIndicator(
           strokeWidth: 2.5,
@@ -122,7 +122,7 @@ class _LeagueJoinPageState extends ConsumerState<LeagueJoinPage> {
           backgroundColor: AppColors.panelSoft,
         ),
       );
-    } else if (_alreadyMember!) {
+    } else if (_myLeagues!.any((league) => league.id == _league!.id)) {
       final league = _league!;
       body = _ResultView(
         icon: Icons.check_circle_outline_rounded,
@@ -130,12 +130,16 @@ class _LeagueJoinPageState extends ConsumerState<LeagueJoinPage> {
         title: 'Ya eres parte de esta liga',
         message:
             '"${league.name}" · ${league.memberCount}/${league.maxMembers} integrantes.',
-        actionLabel: 'Ver mi liga',
-        onAction: _dismiss,
+        actionLabel: 'Ver la liga',
+        onAction: () {
+          ref.read(leagueControllerProvider.notifier).open(league.id);
+          _dismiss();
+        },
       );
     } else {
       body = _InviteView(
         league: _league!,
+        myLeagues: _myLeagues!,
         joining: _joining,
         joinError: _joinError,
         onJoin: _join,
@@ -154,6 +158,7 @@ class _LeagueJoinPageState extends ConsumerState<LeagueJoinPage> {
 
 class _InviteView extends StatelessWidget {
   final League league;
+  final List<League> myLeagues;
   final bool joining;
   final String? joinError;
   final VoidCallback onJoin;
@@ -161,11 +166,26 @@ class _InviteView extends StatelessWidget {
 
   const _InviteView({
     required this.league,
+    required this.myLeagues,
     required this.joining,
     required this.joinError,
     required this.onJoin,
     required this.onDismiss,
   });
+
+  /// What joining means for the leagues the user is already in.
+  String? get _note => switch (myLeagues) {
+    [] => null,
+    _ when _full => maxLeaguesMessage,
+    [final only] =>
+      'También sigues en ${only.name}. Lo que entrenes desde ahora suma en '
+          'las dos.',
+    _ =>
+      'También sigues en ${myLeagues.map((league) => league.name).join(' y ')}. '
+          'Lo que entrenes desde ahora suma en todas.',
+  };
+
+  bool get _full => myLeagues.length >= maxLeagues;
 
   @override
   Widget build(BuildContext context) {
@@ -240,6 +260,23 @@ class _InviteView extends StatelessWidget {
                 ),
               ),
             ),
+            if (_note case final note?) ...[
+              const SizedBox(height: 20),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.subtleBorder),
+                ),
+                child: Text(
+                  note,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.carbon, height: 1.35),
+                ),
+              ),
+            ],
             const SizedBox(height: 30),
             if (joinError case final message?)
               Padding(
@@ -254,10 +291,14 @@ class _InviteView extends StatelessWidget {
                 ),
               ),
             Material(
-              color: AppColors.volt,
+              color: _full ? AppColors.carbon : AppColors.volt,
               borderRadius: BorderRadius.circular(18),
               child: InkWell(
-                onTap: joining ? null : onJoin,
+                onTap: joining
+                    ? null
+                    : _full
+                    ? onDismiss
+                    : onJoin,
                 borderRadius: BorderRadius.circular(18),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 16),
@@ -271,10 +312,10 @@ class _InviteView extends StatelessWidget {
                               color: AppColors.carbon,
                             ),
                           )
-                        : const Text(
-                            'Unirme a la liga',
+                        : Text(
+                            _full ? 'Ver mis ligas' : 'Unirme a la liga',
                             style: TextStyle(
-                              color: AppColors.carbon,
+                              color: _full ? Colors.white : AppColors.carbon,
                               fontSize: 15,
                               fontWeight: FontWeight.w900,
                             ),

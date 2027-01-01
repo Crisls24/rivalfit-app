@@ -116,8 +116,8 @@ void main() {
         createdAt: DateTime.utc(2026),
       );
       const failure = NetworkFailure();
-      when(repository.getMyLeague)
-          .thenAnswer((_) async => (league: null, error: null));
+      when(repository.getMyLeagues)
+          .thenAnswer((_) async => (leagues: <League>[], error: null));
       when(() => repository.findByCode(league.code))
           .thenAnswer((_) async => (league: league, error: null));
       when(() => repository.join(league.code))
@@ -131,6 +131,7 @@ void main() {
         ProviderScope(
           overrides: [
             authControllerProvider.overrideWith((_) => AuthController(auth)),
+            leagueFileStoreProvider.overrideWithValue(null),
             leagueRepositoryProvider.overrideWithValue(repository),
           ],
           child: MaterialApp(home: LeagueJoinPage(code: league.code)),

@@ -20,8 +20,11 @@ import 'league_standings.dart';
 import 'league_training_action.dart';
 
 class JoinedLeagueView extends ConsumerWidget {
-  const JoinedLeagueView({super.key, required this.state});
+  const JoinedLeagueView({super.key, required this.state, this.onSwitch});
   final LeagueState state;
+
+  /// Opens the user's leagues from the name. Null hides the arrow.
+  final VoidCallback? onSwitch;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -143,6 +146,8 @@ class JoinedLeagueView extends ConsumerWidget {
           child: RefreshIndicator(
             onRefresh: controller.load,
             child: ListView(
+              // Each league opens from the top.
+              key: PageStorageKey(league.id),
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
               children: [
@@ -198,24 +203,7 @@ class JoinedLeagueView extends ConsumerWidget {
                       leagueBadge,
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            league.name,
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w900,
-                              height: 1.1,
-                            ),
-                          ),
-                          if (league.socialBet?.trim().isNotEmpty == true)
-                            Text(
-                              league.socialBet!,
-                              style: const TextStyle(color: AppColors.grayMain),
-                            ),
-                        ],
-                      ),
+                      child: _LeagueTitle(league: league, onTap: onSwitch),
                     ),
                     IconButton(
                       tooltip: 'Opciones de la liga',
@@ -451,7 +439,7 @@ class JoinedLeagueView extends ConsumerWidget {
     );
     if (!context.mounted) return;
     if (action == _LeagueMenuAction.leave) {
-      await _confirmLeave(context, ref);
+      await _confirmLeave(context, ref, league);
     } else if (action == _LeagueMenuAction.edit) {
       final controller = ref.read(leagueControllerProvider.notifier);
       await showDialog<void>(
@@ -465,9 +453,11 @@ class JoinedLeagueView extends ConsumerWidget {
     }
   }
 
-  Future<void> _confirmLeave(BuildContext context, WidgetRef ref) async {
-    final league = ref.read(leagueControllerProvider).league;
-    if (league == null) return;
+  Future<void> _confirmLeave(
+    BuildContext context,
+    WidgetRef ref,
+    League league,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -514,11 +504,62 @@ class JoinedLeagueView extends ConsumerWidget {
       ),
     );
     if (confirmed != true || !context.mounted) return;
-    final error = await ref.read(leagueControllerProvider.notifier).leave();
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(error ?? 'Saliste de la liga')));
+    final messenger = ScaffoldMessenger.of(context);
+    final error = await ref
+        .read(leagueControllerProvider.notifier)
+        .leave(league.id);
+    messenger.showSnackBar(
+      SnackBar(content: Text(error ?? 'Saliste de la liga')),
+    );
   }
+}
+
+/// The name and the challenge. With [onTap], an arrow says it can be changed.
+class _LeagueTitle extends StatelessWidget {
+  const _LeagueTitle({required this.league, required this.onTap});
+
+  final League league;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: onTap != null,
+    hint: onTap == null ? null : 'Cambiar de liga',
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    league.name,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      height: 1.1,
+                    ),
+                  ),
+                ),
+                if (onTap != null)
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 28),
+              ],
+            ),
+            if (league.socialBet?.trim().isNotEmpty == true)
+              Text(
+                league.socialBet!,
+                style: const TextStyle(color: AppColors.grayMain),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 enum _LeagueMenuAction { edit, leave }

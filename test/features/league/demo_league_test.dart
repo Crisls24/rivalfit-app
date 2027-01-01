@@ -42,6 +42,7 @@ void main() {
           ProviderScope(
             overrides: [
               authControllerProvider.overrideWith((_) => AuthController(auth)),
+              leagueFileStoreProvider.overrideWithValue(null),
               leagueRepositoryProvider.overrideWithValue(league),
               savedTrainingSessionsProvider.overrideWith(
                 (_) => Stream.value([]),
@@ -69,7 +70,10 @@ void main() {
           await tester.tap(changePhoto);
           await tester.pumpAndSettle();
           expect(galleryOpened, isTrue);
-          expect((await league.getMyLeague()).league?.photoBytes, isNull);
+          expect(
+            (await league.getMyLeagues()).leagues.single.photoBytes,
+            isNull,
+          );
         }
         await tester.tap(find.byTooltip('Opciones de la liga'));
         await tester.pumpAndSettle();
@@ -96,7 +100,7 @@ void main() {
           await tester.tap(find.text('Guardar reto'));
           await tester.pumpAndSettle();
           expect(
-            (await league.getMyLeague()).league?.socialBet,
+            (await league.getMyLeagues()).leagues.single.socialBet,
             'Completar 20 series',
           );
           await tester.tap(find.byTooltip('Opciones de la liga'));
@@ -163,7 +167,7 @@ void main() {
   test('demo only lets the creator replace the league image', () async {
     final owner = DemoLeagueRepository(() => 'demo-user');
     final member = DemoLeagueRepository(() => 'demo-user', asMember: true);
-    final id = (await owner.getMyLeague()).league!.id;
+    final id = (await owner.getMyLeagues()).leagues.firstOrNull!.id;
     final bytes = Uint8List.fromList([1, 2, 3]);
     expect(
       await owner.uploadLeaguePhoto(
@@ -173,7 +177,7 @@ void main() {
       ),
       isNull,
     );
-    expect((await owner.getMyLeague()).league?.photoBytes, bytes);
+    expect((await owner.getMyLeagues()).leagues.single.photoBytes, bytes);
     expect(
       await member.uploadLeaguePhoto(
         leagueId: id,
@@ -182,12 +186,15 @@ void main() {
       ),
       isNotNull,
     );
-    expect((await member.getMyLeague()).league?.photoBytes, isNull);
+    expect(
+      (await member.getMyLeagues()).leagues.single.photoBytes,
+      isNull,
+    );
   });
 
   test('demo ranks the signed-in user in a tie one point from first', () async {
     final repository = DemoLeagueRepository(() => 'demo-user');
-    final league = (await repository.getMyLeague()).league!;
+    final league = (await repository.getMyLeagues()).leagues.firstOrNull!;
     final ranking = (await repository.getRanking(league.id)).items;
     expect(ranking.map((member) => member.weeklyPoints), [
       101,
@@ -202,7 +209,7 @@ void main() {
     expect(ranking.last.legReps, isNull);
     await repository.leave(league.id);
     expect((await repository.join('ABC123')).error, isNotNull);
-    expect((await repository.getMyLeague()).league, isNull);
+    expect((await repository.getMyLeagues()).leagues.firstOrNull, isNull);
     expect((await repository.join(league.code)).league?.isDemo, isTrue);
   });
 }

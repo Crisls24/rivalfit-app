@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:rivalfit/app/theme/app_colors.dart';
 
-/// Switches between the user's league and the weekly global ranking.
+/// Switches between the user's leagues and the weekly global ranking.
 class LeagueTabs extends StatelessWidget {
   const LeagueTabs({super.key, required this.global, required this.onChanged});
 
@@ -33,7 +33,7 @@ class LeagueTabs extends StatelessWidget {
                     constraints: const BoxConstraints(minHeight: 40),
                     child: Center(
                       child: Text(
-                        value ? 'Global' : 'Mi liga',
+                        value ? 'Global' : 'Mis ligas',
                         style: TextStyle(
                           color: value == global
                               ? AppColors.carbon
